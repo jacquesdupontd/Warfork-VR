@@ -1,0 +1,1264 @@
+/*
+Copyright (C) 2016 Victor Luchits
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, write to the Free Software
+Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+
+*/
+
+#include "r_frame_cmd_buffer.h"
+#include "r_image.h"
+#include "r_local.h"
+#include "r_frontend.h"
+#include "r_capture.h"
+
+#include "ri_resource_upload.h"
+#include "ri_types.h"
+#include "ri_conversion.h"
+#include "ri_swapchain.h"
+#include "ri_renderer.h"
+#include "ri_vk.h"
+
+#include "stb_ds.h"
+#include "tracy/TracyC.h"
+
+static ref_frontend_t rrf;
+
+static void __ShutdownSwapchainTexture();
+
+static void __R_InitVolatileAssets( void )
+{
+	// init volatile data
+	R_InitSkeletalCache();
+	R_InitCoronas();
+	R_InitCustomColors();
+
+	rsh.envShader = R_LoadShader( "$environment", SHADER_TYPE_OPAQUE_ENV, true );
+	rsh.skyShader = R_LoadShader( "$skybox", SHADER_TYPE_SKYBOX, true );
+	rsh.whiteShader = R_LoadShader( "$whiteimage", SHADER_TYPE_2D, true );
+	rsh.emptyFogShader = R_LoadShader( "$emptyfog", SHADER_TYPE_FOG, true );
+
+	if( !rsh.nullVBO ) {
+		rsh.nullVBO = R_InitNullModelVBO();
+	}
+	else {
+		R_TouchMeshVBO( rsh.nullVBO );
+	}
+
+	if( !rsh.postProcessingVBO ) {
+		rsh.postProcessingVBO = R_InitPostProcessingVBO();
+	}
+	else {
+		R_TouchMeshVBO( rsh.postProcessingVBO );
+	}
+}
+
+static void __ShutdownSwapchainTexture()
+{
+	if( IsRISwapchainValid( &rsh.swapchain ) ) {
+		for( uint32_t i = 0; i < RISwapchainGetImageCount( &rsh.swapchain ); i++ ) {
+			RI_PogoBufferDestroy( &rsh.device, &rsh.pogoBuffer[i] );
+			FreeRITextureView(&rsh.device, &rsh.depthView[i]);
+			FreeRITexture( &rsh.device, &rsh.depthTextures[i] );
+		}
+		FreeRISwapchain( &rsh.device, &rsh.swapchain );
+	}
+}
+
+#if ( DEVICE_IMPL_VULKAN )
+
+static int __VK_OrderPhysicaAdapter( const void *a, const void *b )
+{
+	const struct RIPhysicalAdapter_s *a1 = a;
+	const struct RIPhysicalAdapter_s *b2 = b;
+	if( a1->type > b2->type )
+		return 1;
+	if( a1->type < b2->type )
+		return -1;
+	if( a1->presetLevel > b2->presetLevel )
+		return 1;
+	if( a1->presetLevel < b2->presetLevel )
+		return -1;
+	return a1->videoMemorySize > b2->videoMemorySize;
+}
+
+#endif
+
+rserr_t RF_Init( const char *applicationName, const char *screenshotPrefix, int startupColor,
+	int iconResource, const int *iconXPM,
+	void *hinstance, void *wndproc, void *parenthWnd, 
+	bool verbose )
+{
+	memset( &rsh, 0, sizeof( rsh ) );
+	memset( &rf, 0, sizeof( rf ) );
+	memset( &rrf, 0, sizeof( rrf ) );
+
+	rsh.registrationSequence = 1;
+	rsh.registrationOpen = false;
+
+	rsh.worldModelSequence = 1;
+
+	rf.swapInterval = -1;
+	rf.speedsMsgLock = ri.Mutex_Create();
+	rf.debugSurfaceLock = ri.Mutex_Create();
+
+	r_mempool = R_AllocPool( NULL, "Rendering Frontend" );
+	rserr_t err = R_Init( applicationName, screenshotPrefix, startupColor,
+		iconResource, iconXPM, hinstance, wndproc, parenthWnd, verbose );
+
+	if( !applicationName ) applicationName = "Qfusion";
+	if( !screenshotPrefix ) screenshotPrefix = "";
+
+	R_WIN_Init(applicationName, hinstance, wndproc, parenthWnd, iconResource, iconXPM);
+
+	struct RIBackendInit_s backendInit = { 0 };
+	backendInit.api = RI_DEVICE_API_VK;
+	backendInit.applicationName = applicationName;
+#ifndef NDEBUG
+	backendInit.vk.enableValidationLayer = 1;
+#else
+	backendInit.vk.enableValidationLayer = 0;
+#endif
+
+	if(InitRIRenderer(&backendInit, &rsh.renderer) != RI_SUCCESS) {
+		return rserr_unknown;
+	}
+
+	uint32_t numAdapters = 0;
+	if( EnumerateRIAdapters( &rsh.renderer, NULL, &numAdapters ) != RI_SUCCESS ) {
+		return rserr_unknown;
+	}
+	assert(numAdapters > 0);
+	struct RIPhysicalAdapter_s* physicalAdapters = alloca(sizeof(struct RIPhysicalAdapter_s) * numAdapters);
+	if(EnumerateRIAdapters(&rsh.renderer, physicalAdapters, &numAdapters) != RI_SUCCESS) {
+		return rserr_unknown;
+	}
+	uint32_t selectedAdapterIdx = 0;
+	for( size_t i = 1; i < numAdapters; i++ ) {
+		if( physicalAdapters[i].type > physicalAdapters[selectedAdapterIdx].type )
+			selectedAdapterIdx = i;
+		if( physicalAdapters[i].type < physicalAdapters[selectedAdapterIdx].type )
+			continue;
+
+		if( physicalAdapters[i].presetLevel > physicalAdapters[selectedAdapterIdx].presetLevel )
+			selectedAdapterIdx = i;
+		if( physicalAdapters[i].presetLevel < physicalAdapters[selectedAdapterIdx].presetLevel )
+			continue;
+
+		if( physicalAdapters[i].videoMemorySize > physicalAdapters[selectedAdapterIdx].videoMemorySize )
+			selectedAdapterIdx = i;
+	}
+	struct RIDeviceDesc_s deviceInit = { 0 };
+	deviceInit.physicalAdapter = &physicalAdapters[selectedAdapterIdx];
+	InitRIDevice( &rsh.renderer, &deviceInit, &rsh.device );
+
+	rf.applicationName = R_CopyString( applicationName );
+	rf.screenshotPrefix = R_CopyString( screenshotPrefix );
+	rf.startupColor = startupColor;
+
+	// create vulkan window
+	win_init_t winInit = {
+		.backend = VID_WINDOW_VULKAN,
+		.x = vid_xpos->integer,
+		.y = vid_ypos->integer,
+		.width = vid_width->integer,
+		.height = vid_height->integer,
+	};
+	if( !R_WIN_InitWindow( &winInit ) ) {
+		ri.Com_Error( ERR_DROP, "failed to create window" );
+		return rserr_unknown;
+	}
+
+	rsh.shadowSamplerDescriptor = R_ResolveSamplerDescriptor( IT_DEPTHCOMPARE | IT_SPECIAL | IT_DEPTH );
+
+	struct RIScratchAllocDesc_s scratchDesc = { .blockSize = UBOBlockerBufferSize, .alignmentReq = UBOBlockerBufferAlignmentReq, .alloc = RIUniformScratchAllocHandler };
+	for( size_t i = 0; i < NUMBER_FRAMES_FLIGHT; i++ ) {
+		InitRIScratchAlloc( &rsh.device, &rsh.frameSets[i].uboScratchAlloc, &scratchDesc );
+	}
+
+	if( err != rserr_ok ) {
+		return err;
+	}
+
+	RI_InitResourceUploader( &rsh.device, &rsh.uploader );
+
+	InitRICommandRingBuffer( &rsh.device, &rsh.device.queues[RI_QUEUE_GRAPHICS], &rsh.graphicsCmdRing, NUMBER_FRAMES_FLIGHT, NUMBER_SUBFRAMES_FLIGHT, true );
+
+	RP_Init();
+
+	R_InitVBO();
+
+	R_InitImages();
+
+	R_InitShaders();
+
+	R_InitCinematics();
+
+	R_InitSkinFiles();
+
+	R_InitModels();
+
+	R_ClearScene();
+
+	__R_InitVolatileAssets();
+
+	R_ClearRefInstStack();
+
+	R_InitDrawLists();
+
+	return rserr_ok;
+}
+
+rserr_t RF_SetMode( int x, int y, int width, int height, int displayFrequency, bool fullScreen, bool stereo )
+{
+	WaitRIQueueIdle( &rsh.device, &rsh.device.queues[RI_QUEUE_GRAPHICS] );
+	TracyCZoneN( ctx, "RF_SetMode", 1 );
+
+	if( fullScreen ) {
+		if( !R_WIN_SetFullscreen( displayFrequency, width, height ) ) {
+			fullScreen = false;
+		}
+	}
+	if( !fullScreen )
+		R_WIN_SetWindowed( x, y, width, height );
+
+	win_handle_t handle = { 0 };
+	if( !R_WIN_GetWindowHandle( &handle ) ) {
+		ri.Com_Error( ERR_DROP, "failed to resolve window handle" );
+		return rserr_unknown;
+	}
+	{
+		struct RIWindowHandle_s windowHandle = { 0 };
+
+		switch( handle.winType ) {
+			case VID_WINDOW_WAYLAND:
+				windowHandle.type = RI_WINDOW_WAYLAND;
+				windowHandle.wayland.surface = handle.window.wayland.surface;
+				windowHandle.wayland.display = handle.window.wayland.display;
+				break;
+			case VID_WINDOW_TYPE_X11:
+				windowHandle.type = RI_WINDOW_X11;
+				windowHandle.x11.window = handle.window.x11.window;
+				windowHandle.x11.dpy = handle.window.x11.dpy;
+				break;
+			case VID_WINDOW_WIN32:
+				windowHandle.type = RI_WINDOW_WIN32;
+				windowHandle.windows.hwnd = handle.window.win.hwnd;
+				break;
+			default:
+				assert( false );
+				break;
+		}
+
+		__ShutdownSwapchainTexture();
+		struct RISwapchainDesc_s swapchainInit = { 0 };
+		swapchainInit.windowHandle = &windowHandle;
+		swapchainInit.requestImageCount = 3; 
+		swapchainInit.queue = &rsh.device.queues[RI_QUEUE_GRAPHICS];
+		swapchainInit.width = width;
+		swapchainInit.height = height;
+		swapchainInit.format = RI_SWAPCHAIN_BT709_G22_8BIT;
+		InitRISwapchain( &rsh.device, &swapchainInit, &rsh.swapchain );
+		rsh.postProcessingSampler = R_ResolveSamplerDescriptor( IT_NOFILTERING );
+
+#if ( DEVICE_IMPL_VULKAN )
+		{
+			uint32_t queueFamilies[RI_QUEUE_LEN] = { 0 };
+
+			assert( RISwapchainGetImageCount( &rsh.swapchain ) > 0 );
+			for( uint32_t i = 0; i < RISwapchainGetImageCount( &rsh.swapchain ); i++ ) {
+				RI_PogoBufferInit( &rsh.device, &rsh.pogoBuffer[i], rsh.swapchain.width, rsh.swapchain.height, POGO_BUFFER_TEXTURE_FORMAT );
+
+				{
+					VkImageCreateInfo info = { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
+					info.flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT | VK_IMAGE_CREATE_EXTENDED_USAGE_BIT;
+					info.imageType = VK_IMAGE_TYPE_2D;
+					info.extent.width = rsh.swapchain.width;
+					info.extent.height = rsh.swapchain.height;
+					info.extent.depth = 1;
+					info.mipLevels = 1;
+					info.arrayLayers = 1;
+					info.samples = 1;
+					info.tiling = VK_IMAGE_TILING_OPTIMAL;
+					info.pQueueFamilyIndices = queueFamilies;
+					VK_ConfigureImageQueueFamilies( &info, rsh.device.queues, RI_QUEUE_LEN, queueFamilies, RI_QUEUE_LEN );
+					info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+					info.format = RIFormatToVK( RI_FORMAT_D32_SFLOAT );
+					info.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+					VmaAllocationCreateInfo mem_reqs = { 0 };
+					mem_reqs.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+					VK_WrapResult( vmaCreateImage( rsh.device.vk.vmaAllocator, &info, &mem_reqs, &rsh.depthTextures[i].vk.image, &rsh.depthTextures[i].vk.allocation, NULL ) );
+				}
+				{
+					VkImageViewCreateInfo createInfo = { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
+					createInfo.format = RIFormatToVK( RI_FORMAT_D32_SFLOAT );
+					createInfo.subresourceRange = (VkImageSubresourceRange){
+						VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1,
+					};
+					createInfo.image = rsh.depthTextures[i].vk.image;
+					createInfo.viewType = VK_IMAGE_VIEW_TYPE_2D; //| VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+
+					VK_WrapResult( vkCreateImageView( rsh.device.vk.device, &createInfo, NULL, &rsh.depthView[i].vk.image) );
+				}
+			}
+		}
+#endif
+	}
+
+	memset( rrf.customColors, 0, sizeof( rrf.customColors ) );
+
+	RB_Shutdown();
+	RB_Init();
+
+	TracyCZoneEnd( ctx );
+	return rserr_ok;
+}
+
+rserr_t RF_SetWindow( void *hinstance, void *wndproc, void *parenthWnd )
+{
+	assert( false );
+	return rserr_ok;
+}
+
+void RF_AppActivate( bool active, bool destroy ) {}
+
+void RF_Shutdown( bool verbose )
+{
+	// RF_AdapterShutdown( &rrf.adapter );
+	memset( &rrf, 0, sizeof( rrf ) );
+	WaitRIQueueIdle( &rsh.device, &rsh.device.queues[RI_QUEUE_GRAPHICS] );
+	WaitRIQueueIdle( &rsh.device, &rsh.device.queues[RI_QUEUE_COPY] );
+
+	Cmd_RemoveCommand( "modellist" );
+	Cmd_RemoveCommand( "screenshot" );
+	Cmd_RemoveCommand( "envshot" );
+	Cmd_RemoveCommand( "imagelist" );
+	Cmd_RemoveCommand( "gfxinfo" );
+	Cmd_RemoveCommand( "shaderdump" );
+	Cmd_RemoveCommand( "shaderlist" );
+	Cmd_RemoveCommand( "glslprogramlist" );
+	Cmd_RemoveCommand( "cinlist" );
+
+	// kill volatile data
+	RI_FreeResourceUploader( &rsh.device, &rsh.uploader );
+
+	FreeRICommandRingBuffer( &rsh.device, &rsh.graphicsCmdRing );
+
+	R_DestroyVolatileAssets();
+
+	R_ShutdownModels();
+
+	R_ShutdownSkinFiles();
+
+	R_ShutdownVBO();
+
+	R_ShutdownShaders();
+
+	R_ShutdownCinematics();
+
+	R_ShutdownImages();
+
+	R_ShutdownPortals();
+
+	R_ShutdownShadows();
+
+	RP_Shutdown();
+
+	RB_Shutdown();
+
+	R_DisposeScene( &rsc );
+
+	for( size_t i = 0; i < NUMBER_FRAMES_FLIGHT; i++ ) {
+		struct r_frame_set_s *frameSet = &rsh.frameSets[i];
+		FreeRIScratchAlloc( &rsh.device, &frameSet->uboScratchAlloc );
+		for( size_t i = 0; i < arrlen( frameSet->freeList ); i++ ) {
+			FreeRIFree( &rsh.device, &frameSet->freeList[i] );
+		}
+		arrfree( frameSet->freeList );
+		memset( frameSet, 0, sizeof( struct r_frame_set_s ) );
+	}
+	__ShutdownSwapchainTexture();
+
+	ri.Mutex_Destroy( &rf.speedsMsgLock );
+	ri.Mutex_Destroy( &rf.debugSurfaceLock );
+
+	R_FreePool( &r_mempool );
+
+	R_WIN_Shutdown();
+	FreeRIDevice( &rsh.device );
+	ShutdownRIRenderer( &rsh.renderer );
+}
+
+static void RF_CheckCvars( void )
+{
+	TracyCZoneN( ctx, "RF_CheckCvars", 1 );
+	// disallow bogus r_maxfps values, reset to default value instead
+	if( r_maxfps->modified ) {
+		if( r_maxfps->integer <= 0 ) {
+			Cvar_ForceSet( r_maxfps->name, r_maxfps->dvalue );
+		}
+		r_maxfps->modified = false;
+	}
+
+	// update gamma
+	// if( r_gamma->modified )
+	// {
+	// 	r_gamma->modified = false;
+	// 	rrf.adapter.cmdPipe->SetGamma( rrf.adapter.cmdPipe, r_gamma->value );
+	// }
+	//
+	if( r_texturefilter->modified ) {
+		r_texturefilter->modified = false;
+		R_AnisotropicFilter( r_texturefilter->integer );
+		// rrf.adapter.cmdPipe->SetTextureFilter( rrf.adapter.cmdPipe, r_texturefilter->integer );
+	}
+
+	if( r_wallcolor->modified || r_floorcolor->modified ) {
+		vec3_t wallColor, floorColor;
+
+		sscanf( r_wallcolor->string, "%3f %3f %3f", &wallColor[0], &wallColor[1], &wallColor[2] );
+		sscanf( r_floorcolor->string, "%3f %3f %3f", &floorColor[0], &floorColor[1], &floorColor[2] );
+
+		r_wallcolor->modified = r_floorcolor->modified = false;
+
+		for( size_t i = 0; i < 3; i++ ) {
+			rsh.wallColor[i] = bound( 0, floor( wallColor[i] ) / 255.0, 1.0 );
+			rsh.floorColor[i] = bound( 0, floor( floorColor[i] ) / 255.0, 1.0 );
+		}
+		// rrf.adapter.cmdPipe->SetWallFloorColors( rrf.adapter.cmdPipe, wallColor, floorColor );
+	}
+
+	// texturemode stuff
+	if( r_texturemode->modified ) {
+		r_texturemode->modified = false;
+		R_TextureMode( r_texturemode->string );
+	}
+
+	// keep r_outlines_cutoff value in sane bounds to prevent wallhacking
+	if( r_outlines_scale->modified ) {
+		if( r_outlines_scale->value < 0 ) {
+			Cvar_ForceSet( r_outlines_scale->name, "0" );
+		} else if( r_outlines_scale->value > 3 ) {
+			Cvar_ForceSet( r_outlines_scale->name, "3" );
+		}
+		r_outlines_scale->modified = false;
+	}
+	TracyCZoneEnd( ctx );
+}
+
+void RF_BeginFrame( float cameraSeparation, bool forceClear, bool forceVsync )
+{
+	TracyCZoneN( ctx, "RF_BeginFrame", 1 );
+	RF_CheckCvars();
+	AdvanceRICommandRingBuffer(&rsh.graphicsCmdRing);
+
+	// run cinematic passes on shaders
+	R_RunAllCinematics();
+	struct r_frame_set_s *activeSet = R_GetActiveFrameSet();
+
+	arrsetlen( rsh.secondary, 0 );
+	rsh.primary = GetRICommandRingElement(&rsh.device, &rsh.graphicsCmdRing, 1);
+	WaitRICommandRingElement(&rsh.device, &rsh.primary);
+	ResetRIPool(&rsh.device, rsh.primary.pool);
+	BeginRICmd(&rsh.device, &rsh.primary.cmds[0]);
+	rsh.frameActive = true;
+
+	memset( &rsh.frame, 0, sizeof( rsh.frame ) ); // reset the primary cmd buffer
+	rsh.frame.handle = rsh.primary.cmds[0];
+#if ( DEVICE_IMPL_VULKAN )
+	{
+		for( size_t i = 0; i < arrlen( activeSet->freeList ); i++ ) {
+			FreeRIFree( &rsh.device, &activeSet->freeList[i] );
+		}
+		arrsetlen( activeSet->freeList, 0 );
+		RIResetScratchAlloc( &rsh.device, &activeSet->uboScratchAlloc );
+		rsh.swapchainIndex = RISwapchainAcquireNextTexture( &rsh.device, &rsh.swapchain );
+
+		{
+			VkImageMemoryBarrier2 imageBarriers[4] = { 0 };
+			imageBarriers[0].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+			imageBarriers[0].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+			imageBarriers[0].srcStageMask = VK_PIPELINE_STAGE_2_NONE;
+			imageBarriers[0].srcAccessMask = VK_ACCESS_2_NONE;
+			imageBarriers[0].dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+			imageBarriers[0].dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+			imageBarriers[0].newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+			imageBarriers[0].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+			imageBarriers[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+			imageBarriers[0].image = rsh.swapchain.vk.images[rsh.swapchainIndex];
+			imageBarriers[0].subresourceRange = (VkImageSubresourceRange){
+				VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS,
+			};
+
+			imageBarriers[1].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+			imageBarriers[1].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+			imageBarriers[1].srcStageMask = VK_PIPELINE_STAGE_2_NONE;
+			imageBarriers[1].srcAccessMask = VK_ACCESS_2_NONE;
+			imageBarriers[1].dstStageMask = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+			imageBarriers[1].dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+			imageBarriers[1].newLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+			imageBarriers[1].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+			imageBarriers[1].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+			imageBarriers[1].image = rsh.depthTextures[rsh.swapchainIndex].vk.image;
+			imageBarriers[1].subresourceRange = (VkImageSubresourceRange){
+				VK_IMAGE_ASPECT_DEPTH_BIT, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS,
+			};
+
+			struct RI_PogoBuffer *pogoBuffer = rsh.pogoBuffer + rsh.swapchainIndex;
+			imageBarriers[2] = VK_RI_PogoAttachmentMemoryBarrier2( pogoBuffer->vk.textures[pogoBuffer->attachmentIndex].vk.image, true );
+			imageBarriers[3] = VK_RI_PogoShaderMemoryBarrier2( pogoBuffer->vk.textures[( pogoBuffer->attachmentIndex + 1 ) % 2].vk.image, true );
+
+			VkDependencyInfo dependencyInfo = { VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+			dependencyInfo.imageMemoryBarrierCount = Q_ARRAY_COUNT( imageBarriers );
+			dependencyInfo.pImageMemoryBarriers = imageBarriers;
+			vkCmdPipelineBarrier2( rsh.frame.handle.vk.cmd, &dependencyInfo );
+		}
+		{
+
+			VkRenderingAttachmentInfo colorAttachment = { 
+				.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+				.imageView = rsh.swapchain.vk.views[rsh.swapchainIndex],
+				.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+				.resolveMode = VK_RESOLVE_MODE_NONE,
+				.resolveImageView = VK_NULL_HANDLE,
+				.resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+				.loadOp =  VK_ATTACHMENT_LOAD_OP_CLEAR,
+				.storeOp = VK_ATTACHMENT_STORE_OP_STORE
+			};
+			VkRenderingAttachmentInfo depthStencil = { 
+				.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+				.imageView = rsh.depthView[rsh.swapchainIndex].vk.image,
+				.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+				.resolveMode = VK_RESOLVE_MODE_NONE,
+				.resolveImageView = VK_NULL_HANDLE,
+				.resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+				.loadOp =  VK_ATTACHMENT_LOAD_OP_CLEAR,
+				.storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+				.clearValue.depthStencil.depth = 1.0f
+			};
+			enum RI_Format_e attachments[] = { rsh.swapchain.format };
+			FR_ConfigurePipelineAttachment( &rsh.frame.pipeline, attachments, Q_ARRAY_COUNT( attachments ), RI_FORMAT_D32_SFLOAT );
+
+			struct RIViewport_s viewport = { 0 };
+			viewport.x = 0;
+			viewport.y = 0;
+			viewport.width = rsh.swapchain.width;
+			viewport.height = rsh.swapchain.height;
+			viewport.depthMax = 1.0f;
+			viewport.originBottomLeft = true;
+			FR_CmdSetViewport( &rsh.frame, viewport );
+
+			struct RIRect_s rect = { 0 };
+			rect.width = viewport.width;
+			rect.height = viewport.height;
+			FR_CmdSetScissor( &rsh.frame, rect );
+
+			VkRenderingInfo renderingInfo = { VK_STRUCTURE_TYPE_RENDERING_INFO };
+			renderingInfo.flags = 0;
+			renderingInfo.renderArea = RIViewportToRect2D( &rsh.frame.viewport );
+			renderingInfo.layerCount = 1;
+			renderingInfo.viewMask = 0;
+			renderingInfo.colorAttachmentCount = 1;
+			renderingInfo.pColorAttachments = &colorAttachment;
+			renderingInfo.pDepthAttachment = &depthStencil;
+			renderingInfo.pStencilAttachment = NULL;
+			vkCmdBeginRendering( rsh.frame.handle.vk.cmd, &renderingInfo );
+		}
+	}
+#endif
+	rrf.cameraSeparation = cameraSeparation;
+
+	memset( &rf.stats, 0, sizeof( rf.stats ) );
+
+	// update fps meter
+	// copy in changes from R_BeginFrame
+	const unsigned int time = ri.Sys_Milliseconds();
+	rf.fps.count++;
+	rf.fps.time = time;
+	if( rf.fps.time - rf.fps.oldTime >= 250 ) {
+		rf.fps.average = time - rf.fps.oldTime;
+		rf.fps.average = 1000.0f * (rf.fps.count - rf.fps.oldCount) / (float)rf.fps.average + 0.5f;
+		rf.fps.oldTime = time;
+		rf.fps.oldCount = rf.fps.count;
+	}
+	rf.width2D = -1;
+	rf.height2D = -1;
+	R_Set2DMode( &rsh.frame, true );
+	TracyCZoneEnd( ctx );
+}
+
+static inline void __R_PolyBlendPostPass(struct FrameState_s* frame) {
+	if( !r_polyblend->integer )
+		return;
+	if( rsc.refdef.blend[3] < 0.01f )
+		return;
+
+	R_Set2DMode( frame, true );
+	R_DrawStretchPic(frame, 0, 0, 
+									rsh.swapchain.width, 
+									rsh.swapchain.height, 0, 0, 1, 1, rsc.refdef.blend, rsh.whiteShader );
+	RB_FlushDynamicMeshes( frame );
+}
+
+static inline void __R_ApplyBrightnessBlend(struct FrameState_s* frame) {
+
+	float c = r_brightness->value;
+	if( c < 0.005 )
+		return;
+	else if( c > 1.0 )
+		c = 1.0;
+
+	vec4_t color;
+	color[0] = color[1] = color[2] = c;
+	color[3] = 1;
+
+
+	R_Set2DMode( frame, true );
+	R_DrawStretchQuick(frame, 0, 0, rsh.swapchain.width, rsh.swapchain.height, 0, 0, 1, 1,
+		color, GLSL_PROGRAM_TYPE_NONE, rsh.whiteTexture, GLSTATE_SRCBLEND_ONE|GLSTATE_DSTBLEND_ONE );
+}
+
+void RF_EndFrame( void )
+{
+	TracyCZoneN( ctx, "RF_EndFrame", 1 );
+	// render previously batched 2D geometry, if any
+	RB_FlushDynamicMeshes( &rsh.frame );
+
+	__R_PolyBlendPostPass( &rsh.frame );
+
+	__R_ApplyBrightnessBlend( &rsh.frame );
+	
+#if ( DEVICE_IMPL_VULKAN )
+	{
+		vkCmdEndRendering( rsh.frame.handle.vk.cmd );
+
+		{
+			VkImageMemoryBarrier2 imageBarriers[1] = { 0 };
+			imageBarriers[0].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+			imageBarriers[0].srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+			imageBarriers[0].srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+			imageBarriers[0].dstStageMask = VK_PIPELINE_STAGE_2_NONE;
+			imageBarriers[0].dstAccessMask = VK_ACCESS_2_NONE;
+			imageBarriers[0].oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+			imageBarriers[0].newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+			imageBarriers[0].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+			imageBarriers[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+			imageBarriers[0].image = rsh.swapchain.vk.images[rsh.swapchainIndex];//rsh.colorAttachment[rsh.vk.swapchainIndex].texture->vk.image;
+			imageBarriers[0].subresourceRange = (VkImageSubresourceRange){
+				VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS,
+			};
+			VkDependencyInfo dependencyInfo = { VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+			dependencyInfo.imageMemoryBarrierCount = 1;
+			dependencyInfo.pImageMemoryBarriers = imageBarriers;
+			vkCmdPipelineBarrier2( rsh.primary.cmds[0].vk.cmd, &dependencyInfo );
+		}
+		EndRICmd( &rsh.device, &rsh.primary.cmds[0]);
+		rsh.frameActive = false;
+
+		struct RIQueue_s *graphicsQueue = &rsh.device.queues[RI_QUEUE_GRAPHICS];
+
+		for (size_t i = 0; i < arrlen(rsh.secondary); i++) {
+
+			VkCommandBufferSubmitInfo secondarySubmitInfo = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO };
+			secondarySubmitInfo.commandBuffer = rsh.secondary[i].cmds[0].vk.cmd;
+
+			VkSemaphoreSubmitInfo secondarySignal = {
+				.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+				.semaphore = rsh.secondary[i].vk.semaphore,
+				.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT
+			};
+
+			VkSubmitInfo2 submitInfo = { VK_STRUCTURE_TYPE_SUBMIT_INFO_2 };
+			submitInfo.pCommandBufferInfos = &secondarySubmitInfo;
+			submitInfo.commandBufferInfoCount = 1;
+			submitInfo.pSignalSemaphoreInfos = &secondarySignal;
+			submitInfo.signalSemaphoreInfoCount = 1;
+
+			assert(vkGetFenceStatus(rsh.device.vk.device, rsh.secondary[i].vk.fence) == VK_SUCCESS);
+			VkFence reset_fence[] = { rsh.secondary[i].vk.fence };
+			VK_WrapResult(vkResetFences(rsh.device.vk.device, 1, reset_fence));
+			VK_WrapResult(vkQueueSubmit2(graphicsQueue->vk.queue, 1, &submitInfo, rsh.secondary[i].vk.fence));
+		}
+
+		VkCommandBufferSubmitInfo cmdSubmitInfo = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO };
+		cmdSubmitInfo.commandBuffer = rsh.primary.cmds[0].vk.cmd;
+
+		VkSemaphoreSubmitInfo *wait_semaphore_info = malloc(sizeof(VkSemaphoreSubmitInfo) * (2 + arrlen(rsh.secondary)));
+		size_t num_wait_semaphores = 0;
+
+		{
+			struct RIResourceUploaderVKResult_s flush = RI_VKFlushResourceUpdate( &rsh.device, &rsh.uploader, 0, NULL );
+			wait_semaphore_info[num_wait_semaphores++] =
+				(VkSemaphoreSubmitInfo){ 
+					.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+					.semaphore = rsh.swapchain.vk.signaled[rsh.swapchain.vk.signal_idx], 
+					.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT 
+				};
+			if( flush.signaled ) {
+				wait_semaphore_info[num_wait_semaphores++] = (VkSemaphoreSubmitInfo){ 
+					.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+					.semaphore = flush.vk.semaphore, 
+					.stageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT 
+				};
+			}
+
+			for (size_t i = 0; i < arrlen(rsh.secondary); i++) {
+				wait_semaphore_info[num_wait_semaphores++] = (VkSemaphoreSubmitInfo){
+					.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+					.semaphore = rsh.secondary[i].vk.semaphore,
+					.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+				};
+			}
+		}
+
+		VkSemaphoreSubmitInfo signal_semaphore[1] = {
+			{
+				.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+				.semaphore = rsh.primary.vk.semaphore,
+				.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT
+			}
+		};
+
+		VkSubmitInfo2 submitInfo = { VK_STRUCTURE_TYPE_SUBMIT_INFO_2 };
+		submitInfo.pCommandBufferInfos = &cmdSubmitInfo;
+		submitInfo.commandBufferInfoCount = 1;
+
+		submitInfo.pWaitSemaphoreInfos = wait_semaphore_info;
+		submitInfo.waitSemaphoreInfoCount = num_wait_semaphores;
+		submitInfo.pSignalSemaphoreInfos = signal_semaphore;
+		submitInfo.signalSemaphoreInfoCount = 1;
+
+		assert(vkGetFenceStatus(rsh.device.vk.device, rsh.primary.vk.fence) == VK_SUCCESS);
+		VkFence reset_fence[] = {
+			rsh.primary.vk.fence
+		};
+		VK_WrapResult(vkResetFences( rsh.device.vk.device, 1, reset_fence ));
+		VK_WrapResult(vkQueueSubmit2( graphicsQueue->vk.queue, 1, &submitInfo, rsh.primary.vk.fence ) );
+		free(wait_semaphore_info);
+
+		VkSemaphore wait_semaphores[] = {
+			rsh.primary.vk.semaphore
+		};
+		RISwapchainPresent_vk(&rsh.device, &rsh.swapchain, rsh.swapchainIndex, 1, wait_semaphores);
+	}
+#endif
+	rsh.frameSetCount++;
+	TracyCZoneEnd(ctx);
+}
+
+void RF_BeginRegistration( void )
+{
+	TracyCZoneN( ctx, "RF_BeginRegistration", 1 );
+	// sync to the backend thread to ensure it's not using old assets for drawing
+	// RF_AdapterWait( &rrf.adapter );
+	R_BeginRegistration();
+	RB_BeginRegistration();
+
+	// rrf.adapter.cmdPipe->BeginRegistration( rrf.adapter.cmdPipe );
+	// RF_AdapterWait( &rrf.adapter );
+	TracyCZoneEnd( ctx );
+}
+
+void RF_EndRegistration( void )
+{
+	TracyCZoneN( ctx, "RF_EndRegistration", 1 );
+	R_EndRegistration();
+	RB_EndRegistration();
+	// RFB_FreeUnusedObjects(); // todo: redo fbo logic
+	//  reset the cache of custom colors, otherwise RF_SetCustomColor might fail to do anything
+	memset( rrf.customColors, 0, sizeof( rrf.customColors ) );
+	TracyCZoneEnd( ctx );
+}
+
+void RF_RegisterWorldModel( const char *model, const dvis_t *pvsData )
+{
+	TracyCZoneN( ctx, "RF_RegisterWorldModel", 1 );
+	R_RegisterWorldModel( model, pvsData );
+	TracyCZoneEnd( ctx );
+}
+
+void RF_ClearScene( void )
+{
+	TracyCZoneN( ctx, "RF_ClearScene", 1 );
+	R_ClearScene();
+	TracyCZoneEnd( ctx );
+}
+
+void RF_AddEntityToScene( const entity_t *ent )
+{
+	TracyCZoneN( ctx, "RF_AddEntityToScene", 1 );
+	R_AddEntityToScene( ent );
+	TracyCZoneEnd( ctx );
+}
+
+void RF_AddLightToScene( const vec3_t org, float intensity, float r, float g, float b )
+{
+	TracyCZoneN( ctx, "RF_AddLightToScene", 1 );
+	R_AddLightToScene( org, intensity, r, g, b );
+	TracyCZoneEnd( ctx );
+}
+
+void RF_AddPolyToScene( const poly_t *poly )
+{
+	TracyCZoneN( ctx, "RF_AddPolyToScene", 1 );
+	R_AddPolyToScene( poly );
+	TracyCZoneEnd( ctx );
+}
+
+void RF_AddLightStyleToScene( int style, float r, float g, float b )
+{
+	TracyCZoneN( ctx, "RF_AddLightStyleToScene", 1 );
+	R_AddLightStyleToScene( style, r, g, b );
+	TracyCZoneEnd( ctx );
+}
+
+void RF_RenderScene( const refdef_t *fd )
+{
+	TracyCZoneN( ctx, "RF_RenderScene", 1 );
+	R_RenderScene( fd );
+	TracyCZoneEnd( ctx );
+}
+
+void RF_DrawStretchPic( int x, int y, int w, int h, float s1, float t1, float s2, float t2, const vec4_t color, const shader_t *shader )
+{
+	TracyCZoneN( ctx, "RF_DrawStretchPic", 1 );
+	if( !rsh.frameActive ) {
+		TracyCZoneEnd( ctx );
+		return;
+	}
+	R_DrawRotatedStretchPic( &rsh.frame, x, y, w, h, s1, t1, s2, t2, 0, color, shader );
+	TracyCZoneEnd( ctx );
+}
+
+void RF_DrawRotatedStretchPic( int x, int y, int w, int h, float s1, float t1, float s2, float t2, float angle, const vec4_t color, const shader_t *shader )
+{
+	TracyCZoneN( ctx, "RF_DrawRotatedStretchPic", 1 );
+	if( !rsh.frameActive ) {
+		TracyCZoneEnd( ctx );
+		return;
+	}
+	R_DrawRotatedStretchPic( &rsh.frame, x, y, w, h, s1, t1, s2, t2, 0, color, shader );
+	TracyCZoneEnd( ctx );
+}
+
+void RF_DrawStretchRaw( int x, int y, int w, int h, int cols, int rows, float s1, float t1, float s2, float t2, uint8_t *data )
+{
+	assert( false ); // eeh doesn't need to implement this yet
+					 // if( !cols || !rows )
+					 //	return;
+
+	// if( data )
+	//	R_UploadRawPic( rsh.rawTexture, cols, rows, data );
+
+	// rrf.frame->DrawStretchRaw( rrf.frame, x, y, w, h, s1, t1, s2, t2 );
+}
+
+void RF_DrawStretchRawYUV( int x, int y, int w, int h, float s1, float t1, float s2, float t2, ref_img_plane_t *yuv )
+{
+	// if( yuv )
+	//	R_UploadRawYUVPic( rsh.rawYUVTextures, yuv );
+
+	// rrf.frame->DrawStretchRawYUV( rrf.frame, x, y, w, h, s1, t1, s2, t2 );
+}
+
+void RF_DrawStretchPoly( const poly_t *poly, float x_offset, float y_offset )
+{
+	TracyCZoneN( ctx, "RF_DrawStretchPoly", 1 );
+	if( !rsh.frameActive ) {
+		TracyCZoneEnd( ctx );
+		return;
+	}
+	R_DrawStretchPoly( &rsh.frame, poly, x_offset, y_offset );
+	TracyCZoneEnd( ctx );
+}
+
+void RF_SetScissor( int x, int y, int w, int h )
+{
+	struct RIRect_s rect;
+	TracyCZoneN( ctx, "RF_SetScissor", 1 );
+	rect.x = max( 0, x );
+	rect.y = max( 0, y );
+	rect.width = w;
+	rect.height = h;
+	FR_CmdSetScissor( &rsh.frame, rect );
+	Vector4Set( rrf.scissor, x, y, w, h );
+	TracyCZoneEnd( ctx );
+}
+
+void R_InitSubpass( struct FrameState_s *parent, struct FrameState_s *child )
+{
+	if( parent ) {
+		( *child ) = *parent;
+	} else {
+		memset( child, 0, sizeof( struct FrameState_s ) );
+	}
+	child->parent = parent;
+
+	struct RICommandRingElement_s cmdElem = GetRICommandRingElement(&rsh.device, &rsh.graphicsCmdRing, 1);
+	WaitRICommandRingElement(&rsh.device, &cmdElem);
+	BeginRICmd(&rsh.device, &cmdElem.cmds[0]);
+	child->handle = cmdElem.cmds[0];
+	arrpush( rsh.secondary, cmdElem);
+}
+
+void RF_GetScissor( int *x, int *y, int *w, int *h )
+{
+	if( x )
+		*x = rrf.scissor[0];
+	if( y )
+		*y = rrf.scissor[1];
+	if( w )
+		*w = rrf.scissor[2];
+	if( h )
+		*h = rrf.scissor[3];
+}
+
+void RF_ResetScissor( void )
+{
+	// struct frame_cmd_buffer_s *cmd = R_ActiveFrameCmd();
+	struct RIRect_s rect;
+	TracyCZoneN( ctx, "RF_ResetScissor", 1 );
+	rect.x = 0;
+	rect.y = 0;
+	rect.width = rsh.swapchain.width;
+	rect.height = rsh.swapchain.height;
+	FR_CmdSetScissor( &rsh.frame, rect );
+	Vector4Set( rrf.scissor, 0, 0, rsh.swapchain.width, rsh.swapchain.height );
+	TracyCZoneEnd( ctx );
+}
+
+void RF_SetCustomColor( int num, int r, int g, int b )
+{
+	if( num < 0 || num >= NUM_CUSTOMCOLORS )
+		return;
+	Vector4Set( rsh.customColors[num], (uint8_t)r, (uint8_t)g, (uint8_t)b, 255 );
+	// *(int *)rrf.customColors[num] = *(int *)rgba;
+
+	// byte_vec4_t rgba;
+
+	// Vector4Set( rgba, r, g, b, 255 );
+	//
+	// if( *(int *)rgba != *(int *)rrf.customColors[num] ) {
+	// 	rrf.adapter.cmdPipe->SetCustomColor( rrf.adapter.cmdPipe, num, r, g, b );
+	// 	*(int *)rrf.customColors[num] = *(int *)rgba;
+	// }
+}
+
+static struct tm *__Localtime( const time_t time, struct tm* _tm )
+{
+#ifdef _WIN32
+	struct tm* __tm = localtime( &time );
+	*_tm = *__tm;
+#else
+	localtime_r( &time, _tm );
+#endif
+	return _tm;
+}
+
+
+
+void RF_ScreenShot( const char *path, const char *name, const char *fmtstring, bool silent )
+{
+	if(rsh.screenshot.state != CAPTURE_STATE_NONE) {
+		return;
+	}
+
+	const char *extension;
+	char *checkname = NULL;
+	size_t checkname_size = 0;
+
+	switch(r_screenshot_format->integer) 
+	{
+		case 2:
+			extension = ".jpg";
+			break;
+		case 3:
+			extension = ".tga";
+			break;
+		default:
+			extension = ".png";
+			break;
+	}
+
+	if( name && name[0] && Q_stricmp(name, "*") )
+	{
+		if( !COM_ValidateRelativeFilename( name) )
+		{
+			Com_Printf( "Invalid filename\n" );
+			return;
+		}
+
+		const size_t checkname_size =  strlen(path) + strlen( name) + strlen( extension ) + 1;
+		checkname = alloca( checkname_size );
+		Q_snprintfz( checkname, checkname_size, "%s%s", path, name);
+		COM_DefaultExtension( checkname, extension, checkname_size );
+	}
+
+  if( !checkname )
+	{
+		const int maxFiles = 100000;
+		static int lastIndex = 0;
+		bool addIndex = false;
+		char timestampString[MAX_QPATH];
+		static char lastFmtString[MAX_QPATH];
+		struct tm newtime;
+
+		__Localtime( time( NULL ), &newtime );
+		strftime( timestampString, sizeof( timestampString ), fmtstring, &newtime );
+
+		checkname_size = strlen(path) + strlen( timestampString ) + 5 + 1 + strlen( extension );
+		checkname = alloca( checkname_size );
+
+		// if the string format is a constant or file already exists then iterate
+		if( !*fmtstring || !strcmp( timestampString, fmtstring  ) )
+		{
+			addIndex = true;
+
+			// force a rescan in case some vars have changed..
+			if( strcmp( lastFmtString, fmtstring) )
+			{
+				lastIndex = 0;
+				Q_strncpyz( lastFmtString, fmtstring, sizeof( lastFmtString ) );
+				r_screenshot_fmtstr->modified = false;
+			}
+
+		}
+		else
+		{
+			Q_snprintfz( checkname, checkname_size, "%s%s%s", path, timestampString, extension );
+			if( FS_FOpenAbsoluteFile( checkname, NULL, FS_READ ) != -1 )
+			{
+				lastIndex = 0;
+				addIndex = true;
+			}
+		}
+
+		for( ; addIndex && lastIndex < maxFiles; lastIndex++ ) {
+			Q_snprintfz( checkname, checkname_size, "%s%s%05i%s", path, timestampString, lastIndex, extension );
+			if( FS_FOpenAbsoluteFile( checkname, NULL, FS_READ ) == -1 )
+				break; // file doesn't exist
+		}
+
+		if( lastIndex == maxFiles ) {
+			Com_Printf( "Couldn't create a file\n" );
+			return;
+		}
+		lastIndex++;
+	}
+
+	qStrAssign( &rsh.screenshot.single.path, qCToStrRef( checkname ) );
+	rsh.screenshot.state = CAPTURE_STATE_RECORD_SCREENSHOT;
+}
+
+void RF_EnvShot( const char *path, const char *name, unsigned pixels )
+{
+	if( RF_RenderingEnabled() ) {
+		R_TakeEnvShot( &rsh.frame, path, name, pixels );
+	}
+	// rrf.adapter.cmdPipe->EnvShot( rrf.adapter.cmdPipe, path, name, pixels );
+}
+
+bool RF_RenderingEnabled( void )
+{
+	return true;
+	// return GLimp_RenderingEnabled();
+}
+
+const char *RF_GetSpeedsMessage( char *out, size_t size )
+{
+	ri.Mutex_Lock( rf.speedsMsgLock );
+	Q_strncpyz( out, rf.speedsMsg, size );
+	ri.Mutex_Unlock( rf.speedsMsgLock );
+	return out;
+}
+
+int RF_GetAverageFramerate( void )
+{
+	return rf.fps.average;
+}
+
+void RF_ReplaceRawSubPic( shader_t *shader, int x, int y, int width, int height, uint8_t *data )
+{
+	R_ReplaceRawSubPic( shader, x, y, width, height, data );
+}
+
+void RF_BeginAviDemo( void )
+{
+	assert( false );
+	// RF_AdapterWait( &rrf.adapter );
+}
+
+void RF_WriteAviFrame( int frame, bool scissor )
+{
+	int x, y, w, h;
+	const char *writedir, *gamedir;
+	size_t path_size;
+	char *path;
+	char name[32];
+
+	if( !R_IsRenderingToScreen() )
+		return;
+
+	if( scissor ) {
+		x = rsc.refdef.x;
+
+		y = rsh.swapchain.height - rsc.refdef.height - rsc.refdef.y;
+		w = rsc.refdef.width;
+		h = rsc.refdef.height;
+	} else {
+		x = 0;
+		y = 0;
+		w = rsh.swapchain.width;
+		h = rsh.swapchain.height;
+	}
+
+	writedir = FS_WriteDirectory();
+	gamedir = FS_GameDirectory();
+	path_size = strlen( writedir ) + 1 + strlen( gamedir ) + strlen( "/avi/" ) + 1;
+	path = alloca( path_size );
+	Q_snprintfz( path, path_size, "%s/%s/avi/", writedir, gamedir );
+	Q_snprintfz( name, sizeof( name ), "%06i", frame );
+
+	//	RF_AdapterWait( &rrf.adapter );
+
+	// rrf.adapter.cmdPipe->AviShot( rrf.adapter.cmdPipe, path, name, x, y, w, h );
+}
+
+void RF_StopAviDemo( void )
+{
+	//	RF_AdapterWait( &rrf.adapter );
+}
+
+void RF_TransformVectorToScreen( const refdef_t *rd, const vec3_t in, vec2_t out )
+{
+	mat4_t p, m;
+	vec4_t temp, temp2;
+	TracyCZoneN( ctx, "RF_TransformVectorToScreen", 1 );
+
+	if( !rd || !in || !out ) {
+		TracyCZoneEnd( ctx );
+		return;
+	}
+
+	temp[0] = in[0];
+	temp[1] = in[1];
+	temp[2] = in[2];
+	temp[3] = 1.0f;
+
+	if( rd->rdflags & RDF_USEORTHO ) {
+		Matrix4_OrthogonalProjection( rd->ortho_x, rd->ortho_x, rd->ortho_y, rd->ortho_y,
+			-4096.0f, 4096.0f, p );
+	}
+	else {
+		Matrix4_InfinitePerspectiveProjection( rd->fov_x, rd->fov_y, Z_NEAR, rrf.cameraSeparation,
+			p, DEPTH_EPSILON );
+	}
+
+	if( rd->rdflags & RDF_FLIPPED ) {
+		p[0] = -p[0];
+	}
+
+	Matrix4_Modelview( rd->vieworg, rd->viewaxis, m );
+
+	Matrix4_Multiply_Vector( m, temp, temp2 );
+	Matrix4_Multiply_Vector( p, temp2, temp );
+
+	if( !temp[3] ) {
+		TracyCZoneEnd( ctx );
+		return;
+	}
+
+	out[0] = rd->x + ( temp[0] / temp[3] + 1.0f ) * rd->width * 0.5f;
+	out[1] = rsh.swapchain.height - ( rd->y + ( temp[1] / temp[3] + 1.0f ) * rd->height * 0.5f );
+	TracyCZoneEnd( ctx );
+}
+
+bool RF_LerpTag( orientation_t *orient, const model_t *mod, int oldframe, int frame, float lerpfrac, const char *name )
+{
+	bool ret;
+	TracyCZoneN( ctx, "RF_LerpTag", 1 );
+
+	if( !orient ) {
+		TracyCZoneEnd( ctx );
+		return false;
+	}
+
+	VectorClear( orient->origin );
+	Matrix3_Identity( orient->axis );
+
+	if( !name ) {
+		TracyCZoneEnd( ctx );
+		return false;
+	}
+
+	if( mod->type == mod_alias ) {
+		ret = R_AliasModelLerpTag( orient, (const maliasmodel_t *)mod->extradata, oldframe, frame, lerpfrac, name );
+		TracyCZoneEnd( ctx );
+		return ret;
+	}
+
+	TracyCZoneEnd( ctx );
+	return false;
+}
+
+void RF_LightForOrigin( const vec3_t origin, vec3_t dir, vec4_t ambient, vec4_t diffuse, float radius )
+{
+	TracyCZoneN( ctx, "RF_LightForOrigin", 1 );
+	R_LightForOrigin( origin, dir, ambient, diffuse, radius, false );
+	TracyCZoneEnd( ctx );
+}
+
+/*
+ * RF_GetShaderForOrigin
+ *
+ * Trace 64 units in all axial directions to find the closest surface
+ */
+shader_t *RF_GetShaderForOrigin( const vec3_t origin )
+{
+	int i, j;
+	vec3_t dir, end;
+	rtrace_t tr;
+	shader_t *best = NULL;
+	float best_frac = 1000.0f;
+
+	for( i = 0; i < 3; i++ ) {
+		VectorClear( dir );
+
+		for( j = -1; j <= 1; j += 2 ) {
+			dir[i] = j;
+			VectorMA( origin, 64, dir, end );
+
+			R_TraceLine( &tr, origin, end, 0 );
+			if( !tr.shader ) {
+				continue;
+			}
+
+			if( tr.fraction < best_frac ) {
+				best = tr.shader;
+				best_frac = tr.fraction;
+			}
+		}
+	}
+
+	return best;
+}
+
+struct cinematics_s *RF_GetShaderCinematic( shader_t *shader )
+{
+	if( !shader ) {
+		return NULL;
+	}
+	return R_GetCinematicById( shader->cin );
+}
