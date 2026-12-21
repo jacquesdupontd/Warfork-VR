@@ -53,9 +53,9 @@ static struct {
 	bool down[B_COUNT];     /* état physique courant */
 	bool prev[B_COUNT];     /* état déjà traité par VR_Commands */
 	int held[B_COUNT];      /* touche moteur enfoncée par ce bouton */
-	bool snapArmed;         /* quart de tour possible au prochain coup de stick */
-	bool turnLock;          /* après un quart de tour : stick au centre avant de tourner en continu */
-	bool snapGrip;          /* grip droit à l'image précédente */
+	bool snapArmed;         /* cran de rotation possible au prochain coup de stick */
+	bool turnLock;          /* après un cran : stick au centre avant de tourner en continu */
+	bool wasNotch;          /* rotation par crans à l'image précédente */
 } in = { .aim = { { 0, 0, 0, 1 }, { 0, 0, 0 } }, .grip = { { 0, 0, 0, 1 }, { 0, 0, 0 } }, .left = { { 0, 0, 0, 1 }, { 0, 0, 0 } }, .snapArmed = true };
 
 static cvar_t *vr_turnspeed, *vr_snapturn, *vr_haptics;
@@ -165,6 +165,31 @@ static XrVector2f VR_Stick( int a )
 	return state.currentState;
 }
 
+/* boutons réglables (page "VR controls") : touche du moteur envoyée en jeu, cvar qui porte la commande, défaut.
+   En menu, gâchette droite = clic, B / Y / menu = retour, stick droit = défilement : non réglables, pour ne
+   jamais s'enfermer. */
+static const struct {
+	int button, key;
+	const char *cvar, *def;
+} vr_buttons[] = {
+	{ B_RTRIGGER, K_RTRIGGER, "vr_btn_rtrigger", "+attack" },
+	{ B_LTRIGGER, K_LTRIGGER, "vr_btn_ltrigger", "+special" },
+	{ B_RGRIP, K_RSHOULDER, "vr_btn_rgrip", "+moveup" },
+	{ B_LGRIP, K_LSHOULDER, "vr_btn_lgrip", "+vr_quarterturn" },
+	{ B_A, K_A_BUTTON, "vr_btn_a", "+moveup" },
+	{ B_B, K_B_BUTTON, "vr_btn_b", "+movedown" },
+	{ B_X, K_X_BUTTON, "vr_btn_x", "+scores" },
+	{ B_Y, K_Y_BUTTON, "vr_btn_y", "weapnext" },
+	{ B_LCLICK, K_LSTICK, "vr_btn_lstick", "vr_turnaround" },
+	{ B_RCLICK, K_RSTICK, "vr_btn_rstick", "none" },
+	{ B_STICKUP, K_DPAD_UP, "vr_btn_stickup", "none" },
+	{ B_STICKDOWN, K_DPAD_DOWN, "vr_btn_stickdown", "none" },
+};
+#define VR_BUTTONS ( (int)( sizeof( vr_buttons ) / sizeof( vr_buttons[0] ) ) )
+
+static cvar_t *vr_buttonCvar[VR_BUTTONS];
+static cvar_t *vr_turnmode, *vr_swapsticks;
+
 static void VR_LocatePose( XrSpace space, XrSpace base, XrTime time, XrPosef *pose, bool *valid )
 {
 	XrSpaceLocation loc = { XR_TYPE_SPACE_LOCATION };
@@ -198,8 +223,10 @@ void VR_InputSync( XrSession session, XrSpace space, XrTime time )
 	VR_LocatePose( in.aimSpace, space, time, &in.aim, &in.aimValid );
 	VR_LocatePose( in.gripSpace, space, time, &in.grip, &in.gripValid );
 	VR_LocatePose( in.leftSpace, space, time, &in.left, &in.leftValid );
-	in.lstick = VR_Stick( A_LSTICK );
-	in.rstick = VR_Stick( A_RSTICK );
+	/* lstick = déplacement, rstick = rotation (inversables) */
+	const bool swap = vr_swapsticks && vr_swapsticks->integer;
+	in.lstick = VR_Stick( swap ? A_RSTICK : A_LSTICK );
+	in.rstick = VR_Stick( swap ? A_LSTICK : A_RSTICK );
 
 	/* hystérésis sur les analogiques */
 	v = VR_Float( A_RTRIGGER );
@@ -219,7 +246,7 @@ void VR_InputSync( XrSession session, XrSpace space, XrTime time )
 	in.down[B_LCLICK] = VR_Bool( A_LCLICK );
 	in.down[B_RCLICK] = VR_Bool( A_RCLICK );
 
-	/* haut/bas du stick droit seulement s'il est franchement vertical */
+	/* haut/bas du stick de rotation seulement s'il est franchement vertical */
 	v = fabsf( in.rstick.x ) * 1.5f;
 	in.down[B_STICKUP] = in.down[B_STICKUP] ? in.rstick.y > 0.35f : ( in.rstick.y > 0.75f && in.rstick.y > v );
 	in.down[B_STICKDOWN] = in.down[B_STICKDOWN] ? in.rstick.y < -0.35f : ( in.rstick.y < -0.75f && -in.rstick.y > v );
@@ -248,61 +275,131 @@ static void VR_Haptic( float amplitude, int msec )
 	xrApplyHapticFeedback( in.session, &info, (const XrHapticBaseHeader *)&vib );
 }
 
-/* cvars et binds VR, posés une seule fois (vr_binds est archivé avec la config) */
+/* commandes réglables propres à la VR */
+static void VR_TurnAround_f( void )
+{
+	cl.viewangles[YAW] = anglemod( cl.viewangles[YAW] + 180 );
+}
+
+static void VR_Recenter_f( void )
+{
+	VR_Recenter();
+}
+
+/* bouton "Reset controls" de la page des commandes : boutons et rotation aux valeurs d'origine */
+static void VR_ControlsReset_f( void )
+{
+	static const char *const settings[][2] = {
+		{ "vr_turnmode", "0" }, { "vr_snapturn", "90" }, { "vr_turnspeed", "200" }, { "vr_swapsticks", "0" },
+		{ "vr_haptics", "1" }, { "vr_movedir", "0" },
+	};
+	int i;
+
+	for( i = 0; i < VR_BUTTONS; i++ )
+		Cvar_ForceSet( vr_buttons[i].cvar, vr_buttons[i].def );
+	for( i = 0; i < (int)( sizeof( settings ) / sizeof( settings[0] ) ); i++ )
+		Cvar_ForceSet( settings[i][0], settings[i][1] );
+}
+
+/* "+vr_quarterturn" : rien à faire à l'appui, VR_ApplyTurn regarde si un bouton qui la porte est tenu */
+static void VR_Nothing_f( void )
+{
+}
+
+/* un bouton portant cette commande est-il tenu ? */
+static bool VR_Held( const char *command )
+{
+	int i;
+
+	for( i = 0; i < VR_BUTTONS; i++ ) {
+		const char *bind;
+		if( in.down[vr_buttons[i].button] && ( bind = Key_GetBindingBuf( vr_buttons[i].key ) ) != NULL
+				&& !Q_stricmp( bind, command ) )
+			return true;
+	}
+	return false;
+}
+
+/* cvars -> binds du moteur ; une touche tenue garde l'ancienne commande jusqu'au relâchement */
+static void VR_ApplyBinds( bool all )
+{
+	int i;
+
+	for( i = 0; i < VR_BUTTONS; i++ ) {
+		cvar_t *c = vr_buttonCvar[i];
+		if( ( !all && !c->modified ) || Key_IsDown( vr_buttons[i].key ) )
+			continue;
+		c->modified = false;
+		Key_SetBinding( vr_buttons[i].key, !c->string[0] || !Q_stricmp( c->string, "none" ) ? NULL : c->string );
+	}
+}
+
+/* cvars VR, posées au premier passage : les configs sont alors exécutés (vr_binds est archivé avec eux) */
 static void VR_FirstRun( void )
 {
 	static bool done;
 	cvar_t *version;
+	int i;
 
 	if( done )
 		return;
 	done = true;
 	vr_turnspeed = Cvar_Get( "vr_turnspeed", "200", CVAR_ARCHIVE );
-	/* stick droit : rotation continue (vr_turnspeed) ; grip droit tenu : crans de vr_snapturn degrés, 0 = aucun */
-	vr_snapturn = Cvar_Get( "vr_snapturn", "90", CVAR_ARCHIVE );
+	/* rotation au stick : 0 = continue (crans avec le bouton "quart de tour" tenu), 1 = l'inverse */
+	vr_turnmode = Cvar_Get( "vr_turnmode", "0", CVAR_ARCHIVE );
+	vr_snapturn = Cvar_Get( "vr_snapturn", "90", CVAR_ARCHIVE ); /* angle d'un cran, 0 = aucun */
+	vr_swapsticks = Cvar_Get( "vr_swapsticks", "0", CVAR_ARCHIVE );
 	vr_haptics = Cvar_Get( "vr_haptics", "1", CVAR_ARCHIVE );
+	Cmd_AddCommand( "vr_turnaround", VR_TurnAround_f );
+	Cmd_AddCommand( "vr_recenter", VR_Recenter_f );
+	Cmd_AddCommand( "vr_controls_reset", VR_ControlsReset_f );
+	Cmd_AddCommand( "+vr_quarterturn", VR_Nothing_f );
+	Cmd_AddCommand( "-vr_quarterturn", VR_Nothing_f );
+	for( i = 0; i < VR_BUTTONS; i++ )
+		vr_buttonCvar[i] = Cvar_Get( vr_buttons[i].cvar, vr_buttons[i].def, CVAR_ARCHIVE );
+	VR_DisplayDefaults();
+
 	version = Cvar_Get( "vr_binds", "0", CVAR_ARCHIVE );
-	if( version->integer >= 3 )
-		return;
-
-	/* v3 : armes sur Y seulement (le stick les changeait sans le vouloir), quarts de tour au grip droit */
-	Cbuf_ExecuteText( EXEC_APPEND, "bind Y_BUTTON \"weapnext\"\n" );
-	Cvar_ForceSet( "vr_snapturn", "90" );
-	if( version->integer >= 2 ) {
-		Cvar_ForceSet( "vr_binds", "3" );
-		return;
+	if( version->integer < 2 ) {
+		/* default.cfg pose des réglages de manette de salon ; stick de déplacement : course dès mi-course */
+		Cbuf_ExecuteText( EXEC_APPEND,
+			"set cg_gamepad_moveThres \"0.15\"\n"
+			"set cg_gamepad_runThres \"0.6\"\n"
+			"set cg_gamepad_strafeThres \"0.15\"\n"
+			"set cg_gamepad_strafeRunThres \"0.6\"\n"
+			"set cg_gamepad_swapSticks \"0\"\n" );
 	}
-
-	/* default.cfg pose une disposition manette de salon (zoom sur un grip...) : on la remplace */
-	Cbuf_ExecuteText( EXEC_APPEND,
-		"bind RTRIGGER \"+attack\"\n"
-		"bind LTRIGGER \"+special\"\n"
-		"bind LSHOULDER \"+moveup\"\n"
-		"bind A_BUTTON \"+moveup\"\n"
-		"bind B_BUTTON \"+movedown\"\n"
-		"bind X_BUTTON \"+scores\"\n"
-		/* stick gauche : course dès mi-course */
-		"set cg_gamepad_moveThres \"0.15\"\n"
-		"set cg_gamepad_runThres \"0.6\"\n"
-		"set cg_gamepad_strafeThres \"0.15\"\n"
-		"set cg_gamepad_strafeRunThres \"0.6\"\n"
-		"set cg_gamepad_swapSticks \"0\"\n" );
-	Cvar_ForceSet( "vr_binds", "3" );
+	if( version->integer < 3 )
+		Cvar_ForceSet( "vr_snapturn", "90" );
+	Cvar_ForceSet( "vr_binds", "4" );
+	/* v4 : les boutons viennent des cvars vr_btn_*, appliquées à chaque démarrage par-dessus config.cfg */
+	VR_ApplyBinds( true );
 }
 
 static int VR_KeyFor( int button, bool menu )
 {
-	switch( button ) {
-	case B_RTRIGGER: return menu ? K_MOUSE1 : K_RTRIGGER;
-	case B_LTRIGGER: return K_LTRIGGER;
-	case B_LGRIP: return K_LSHOULDER;
-	case B_A: return K_A_BUTTON;
-	case B_B: return menu ? K_ESCAPE : K_B_BUTTON;
-	case B_X: return K_X_BUTTON;
-	case B_Y: return cls.key_dest == key_game ? K_Y_BUTTON : K_ESCAPE;
-	case B_MENU: return K_ESCAPE;
-	case B_STICKUP: return menu ? K_MWHEELUP : 0;	/* défilement des menus seulement */
-	case B_STICKDOWN: return menu ? K_MWHEELDOWN : 0;
+	int i;
+
+	if( button == B_MENU )
+		return K_ESCAPE;
+	if( menu ) {
+		switch( button ) {
+		case B_RTRIGGER: return K_MOUSE1;
+		case B_B: return K_ESCAPE;
+		case B_STICKUP: return K_MWHEELUP;	/* défilement des menus */
+		case B_STICKDOWN: return K_MWHEELDOWN;
+		case B_LCLICK: case B_RCLICK: return 0;
+		}
+	}
+	if( button == B_Y && cls.key_dest != key_game )
+		return K_ESCAPE;
+	for( i = 0; i < VR_BUTTONS; i++ ) {
+		if( vr_buttons[i].button != button )
+			continue;
+		/* les sticks ne sont des boutons qu'en jeu */
+		if( cls.key_dest != key_game && ( button == B_STICKUP || button == B_STICKDOWN ) )
+			return 0;
+		return vr_buttons[i].key;
 	}
 	return 0;
 }
@@ -316,6 +413,7 @@ void VR_Commands( void )
 	if( !VID_RefreshIsActive() )
 		return;
 	VR_FirstRun();
+	VR_ApplyBinds( false );
 	time = Sys_Milliseconds();
 
 	/* curseur avant les clics : le clic tombe là où on vise */
@@ -331,22 +429,11 @@ void VR_Commands( void )
 	for( i = 0; i < B_COUNT; i++ ) {
 		bool down = in.down[i];
 		int key;
+		const char *bind;
 
 		if( down == in.prev[i] )
 			continue;
 		in.prev[i] = down;
-
-		/* clic stick gauche : demi-tour en jeu, recentrage au menu (en jeu : bouton Meta maintenu).
-		   Clic stick droit sans effet : il se presse sans le vouloir en tournant. */
-		if( i == B_LCLICK ) {
-			if( down && cls.key_dest == key_game )
-				cl.viewangles[YAW] = anglemod( cl.viewangles[YAW] + 180 );
-			else if( down )
-				VR_Recenter();
-			continue;
-		}
-		if( i == B_RCLICK )
-			continue;
 
 		if( !down ) {
 			key = in.held[i];
@@ -362,6 +449,11 @@ void VR_Commands( void )
 		}
 
 		menu = ( cls.key_dest == key_menu );
+		/* en menu, clic du stick gauche : recentrer (en jeu, maintenir le bouton Meta) */
+		if( menu && i == B_LCLICK ) {
+			VR_Recenter();
+			continue;
+		}
 		key = VR_KeyFor( i, menu );
 		if( Cvar_Value( "vr_debug" ) )
 			Com_Printf( "vrdebug bouton %d touche %d destination %d\n", i, key, cls.key_dest );
@@ -377,7 +469,8 @@ void VR_Commands( void )
 			Key_MouseEvent( key, true, time );
 		else
 			Key_Event( key, true, time );
-		if( i == B_RTRIGGER && !menu && cls.state == CA_ACTIVE )
+		bind = menu ? NULL : Key_GetBindingBuf( key );
+		if( bind && !Q_stricmp( bind, "+attack" ) && cls.state == CA_ACTIVE )
 			VR_Haptic( 0.5f, 30 );
 	}
 }
@@ -394,20 +487,20 @@ void VR_ApplyTurn( float *viewangles, float frametime )
 	if( cls.key_dest != key_game )
 		return;
 
-	const bool grip = in.down[B_RGRIP] && vr_snapturn->value > 0;
+	const bool notch = vr_snapturn->value > 0 && ( ( vr_turnmode->integer == 1 ) != VR_Held( "+vr_quarterturn" ) );
 
 	if( ax < 0.4f ) {
 		in.snapArmed = true;
 		in.turnLock = false;
-	} else if( !grip ) {
+	} else if( !notch ) {
 		in.snapArmed = false;
 	}
-	/* grip pris alors que le stick part à peine : le quart de tour reste possible */
-	if( grip && !in.snapGrip && ax < 0.7f )
+	/* bouton pris alors que le stick part à peine : le cran reste possible */
+	if( notch && !in.wasNotch && ax < 0.7f )
 		in.snapArmed = true;
-	in.snapGrip = grip;
+	in.wasNotch = notch;
 
-	if( grip ) {
+	if( notch ) {
 		if( in.snapArmed && ax > 0.7f && ax > fabsf( y ) ) {
 			in.snapArmed = false;
 			in.turnLock = true;

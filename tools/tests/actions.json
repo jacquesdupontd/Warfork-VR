@@ -28,7 +28,7 @@
     { "frame": 2390, "left": { "buttons": { "menu": true } } },
     { "frame": 2400, "left": { "buttons": { "menu": false } } },
     { "frame": 2440, "right": { "euler_deg": [0, 0, 0], "trigger": 0 } },
-    { "frame": 2470, "right": { "euler_deg": [6.2, -2.3, 0] } },
+    { "frame": 2470, "right": { "euler_deg": [6.2, -3.3, 0] } },
     { "frame": 2499, "right": { "trigger": 0 } },
     { "frame": 2500, "right": { "trigger": 1 } },
     { "frame": 2505, "right": { "trigger": 1 } },

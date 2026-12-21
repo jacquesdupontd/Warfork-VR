@@ -1,0 +1,13 @@
+#leftside { width: 100%; }
+#vr-controls { display: block; position: relative; width: 1024dp; height: 600dp; }
+#vr-pad { position: absolute; left: 200dp; top: 10dp; width: 624dp; height: 420dp; }
+.vr-field { position: absolute; display: block; width: 190dp; }
+.vr-label { display: block; font-size: 12dp; line-height: 14dp; height: 14dp; color: #b9b6c4; }
+.vr-field select { width: 176dp; margin-bottom: 0; border-width: 0; }
+.vr-low { width: 165dp; }
+.vr-low select { width: 158dp; }
+.vr-fixed { display: block; font-size: 13dp; line-height: 24dp; color: #8d8a99; }
+.vr-low select selectbox { max-height: 6.5em; }
+#vr-actions { position: absolute; display: block; left: 0; top: 552dp; width: 1024dp; }
+#vr-actions button { display: inline-block; width: 150dp; margin-right: 12dp; }
+.vr-hint { font-size: 12dp; color: #8d8a99; }

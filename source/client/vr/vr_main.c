@@ -25,6 +25,7 @@ static struct {
 	XrInstance instance;
 	XrSystemId system;
 	bool hasRefreshExt, hasPerfExt, hasThreadExt;
+	char headset[16];	/* "quest2", "quest3", "quest3s", "questpro" ; vide sur l'hôte de test */
 
 	XrSession session;
 	XrSessionState state;
@@ -59,7 +60,7 @@ static struct {
 	XrCompositionLayerProjectionView projViews[2];
 } vr = { .spaceOffset = { { 0, 0, 0, 1 }, { 0, 0, 0 } }, .head = { { 0, 0, 0, 1 }, { 0, 0, 0 } } };
 
-static cvar_t *vr_worldscale, *vr_resscale, *vr_refresh, *vr_msaa, *vr_huddist, *vr_hudwidth, *vr_uiscale;
+static cvar_t *vr_worldscale, *vr_resscale, *vr_refresh, *vr_msaa, *vr_huddist, *vr_hudwidth, *vr_uiscale, *vr_trace;
 
 static void VR_Cvars( void )
 {
@@ -72,7 +73,27 @@ static void VR_Cvars( void )
 	vr_huddist = Cvar_Get( "vr_huddist", "2.0", CVAR_ARCHIVE );
 	vr_hudwidth = Cvar_Get( "vr_hudwidth", "2.4", CVAR_ARCHIVE );
 	vr_uiscale = Cvar_Get( "vr_uiscale", "1.5", CVAR_ARCHIVE );
+	vr_trace = Cvar_Get( "vr_trace", "0", 0 );
 }
+
+/* réglages d'affichage selon le casque, posés une fois (ensuite ce sont les choix du joueur) */
+void VR_DisplayDefaults( void )
+{
+	cvar_t *version;
+
+	VR_Cvars();
+	Cvar_Get( "vr_headset", "", CVAR_READONLY );
+	Cvar_ForceSet( "vr_headset", vr.headset );
+	version = Cvar_Get( "vr_cfgversion", "0", CVAR_ARCHIVE );
+	if( version->integer >= 1 || !vr.headset[0] )
+		return;
+	const bool quest2 = !strcmp( vr.headset, "quest2" );
+	Cvar_ForceSet( "vr_refresh", quest2 ? "90" : "120" );
+	Cvar_ForceSet( "vr_resscale", quest2 ? "1.0" : "1.2" );	/* 1.2 = à peu près la définition des écrans */
+	Cvar_ForceSet( "r_texturefilter", "8" );
+	Cvar_ForceSet( "vr_cfgversion", "1" );
+}
+
 
 /* échelle des menus et de la console sur le panneau : le HUD fait 1080 lignes, l'interface en demande 600 */
 float VR_UiScale( void )
@@ -83,13 +104,34 @@ float VR_UiScale( void )
 
 /* ------------------------------------------------------------------ instance */
 
+/* nom du casque : "Meta Quest 3S" -> "quest3s" */
+static void VR_ReadHeadset( void )
+{
+	XrSystemProperties props = { XR_TYPE_SYSTEM_PROPERTIES };
+	char name[XR_MAX_SYSTEM_NAME_SIZE];
+	int i, n = 0;
+
+	if( !VR_Check( xrGetSystemProperties( vr.instance, vr.system, &props ), "xrGetSystemProperties" ) )
+		return;
+	VRLOG( "casque : %s", props.systemName );
+	for( i = 0; i < XR_MAX_SYSTEM_NAME_SIZE && props.systemName[i]; i++ )
+		if( props.systemName[i] != ' ' )
+			name[n++] = tolower( (unsigned char)props.systemName[i] );
+	name[n < XR_MAX_SYSTEM_NAME_SIZE ? n : n - 1] = 0;
+	Q_strncpyz( vr.headset, strstr( name, "quest3s" ) ? "quest3s" : strstr( name, "quest3" ) ? "quest3"
+		: strstr( name, "quest2" ) ? "quest2" : strstr( name, "questpro" ) ? "questpro" : "", sizeof( vr.headset ) );
+}
+
 static bool VR_GetSystem( void )
 {
 	XrSystemGetInfo info = { XR_TYPE_SYSTEM_GET_INFO };
 	if( vr.system != XR_NULL_SYSTEM_ID )
 		return true;
 	info.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
-	return VR_Check( xrGetSystem( vr.instance, &info, &vr.system ), "xrGetSystem" );
+	if( !VR_Check( xrGetSystem( vr.instance, &info, &vr.system ), "xrGetSystem" ) )
+		return false;
+	VR_ReadHeadset();
+	return true;
 }
 
 /* instance et système ; platformExt / next : ce que la plateforme ajoute à xrCreateInstance */
@@ -479,6 +521,11 @@ void VR_PollEvents( void )
 				vr.systemRecenterTime = e->changeTime;
 			break;
 		}
+		case XR_TYPE_EVENT_DATA_DISPLAY_REFRESH_RATE_CHANGED_FB: {
+			const XrEventDataDisplayRefreshRateChangedFB *e = (const XrEventDataDisplayRefreshRateChangedFB *)&event;
+			Com_Printf( "vr : fréquence %.0f -> %.0f Hz\n", e->fromDisplayRefreshRate, e->toDisplayRefreshRate );
+			break;
+		}
 		case XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING:
 			Cbuf_ExecuteText( EXEC_APPEND, "quit\n" );
 			break;
@@ -622,6 +669,49 @@ bool VR_HudRay( const XrPosef *aim, float *u, float *v )
 
 /* ------------------------------------------------------------------ image */
 
+/* ------------------------------------------------------------------ mesures (vr_trace 1) */
+
+static struct {
+	XrTime prev;
+	XrDuration period;
+	uint64_t start, since, work, workMax;
+	int frames, missed;
+} vrStat;
+
+static void VR_StatBegin( const XrFrameState *state )
+{
+	if( vrStat.prev && state->predictedDisplayPeriod > 0 ) {
+		const int n = (int)( ( state->predictedDisplayTime - vrStat.prev ) / (double)state->predictedDisplayPeriod + 0.5 );
+		if( n > 1 )
+			vrStat.missed += n - 1;
+	}
+	vrStat.prev = state->predictedDisplayTime;
+	vrStat.period = state->predictedDisplayPeriod;
+	vrStat.start = Sys_Microseconds();
+}
+
+/* toutes les 10 s : cadence tenue, images manquées, temps de travail par image */
+static void VR_StatEnd( void )
+{
+	const uint64_t now = Sys_Microseconds(), work = now - vrStat.start;
+
+	vrStat.work += work;
+	if( work > vrStat.workMax )
+		vrStat.workMax = work;
+	vrStat.frames++;
+	if( !vrStat.since )
+		vrStat.since = now;
+	if( now - vrStat.since < 10000000 )
+		return;
+	if( vr_trace && vr_trace->integer )
+		Com_Printf( "vrstat %.1f images/s sur %.0f Hz, %d manquees, travail %.1f ms (max %.1f), oeil %dx%d\n",
+			vrStat.frames * 1e6 / ( now - vrStat.since ), vrStat.period ? 1e9 / vrStat.period : 0.0, vrStat.missed,
+			vrStat.work / 1000.0 / vrStat.frames, vrStat.workMax / 1000.0, vr.sc[SC_LEFT].width, vr.sc[SC_LEFT].height );
+	vrStat.since = now;
+	vrStat.frames = vrStat.missed = 0;
+	vrStat.work = vrStat.workMax = 0;
+}
+
 void VR_BeginFrame( void )
 {
 	XrFrameWaitInfo wait = { XR_TYPE_FRAME_WAIT_INFO };
@@ -651,6 +741,7 @@ void VR_BeginFrame( void )
 		VR_PollEvents();
 	}
 	if( !vr.running ) {
+		vrStat.prev = 0;
 		Sys_Sleep( 10 ); /* casque posé : ne pas tourner à vide */
 		return;
 	}
@@ -675,6 +766,8 @@ void VR_BeginFrame( void )
 		VR_RequestRefresh();
 
 	VR_ApplyRecenter();
+
+	VR_StatBegin( &state );
 
 	/* pose perdue : on garde la dernière valide, sinon le monde clignote */
 	if( XR_SUCCEEDED( xrLocateSpace( vr.viewSpace, vr.appSpace, vr.displayTime, &head ) )
@@ -749,6 +842,7 @@ static void VR_SubmitFrame( void )
 	end.layerCount = n;
 	end.layers = layers;
 	VR_Check( xrEndFrame( vr.session, &end ), "xrEndFrame" );
+	VR_StatEnd();
 	vr.frameOpen = false;
 }
 

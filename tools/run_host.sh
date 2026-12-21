@@ -17,7 +17,7 @@ ln -sf "$B"/data/basewf/*.pk3 "$B"/data/basewf/*.cfg "$R/basewf/"
 ln -sf "$B"/host/warfork-qfusion/basewf/*.dylib "$R/basewf/"
 ln -sf "$B"/host/warfork-qfusion/libs/*.dylib "$R/libs/"
 ln -sf "$B/host/warfork-qfusion/Warfork" "$R/Warfork"
-for f in "$ROOT"/android/basewf/*.cfg; do [ -f "$f" ] && cp "$f" "$R/basewf/"; done
+for f in "$ROOT"/android/basewf/*.cfg "$ROOT"/tools/tests/*.cfg; do [ -f "$f" ] && cp "$f" "$R/basewf/"; done
 
 cd "$R"
 XR_RUNTIME_JSON="$B/openxr-loader-mac/port0r_headlessxr.json" CV_SCRIPT="$SCRIPT" CV_OUT="$OUT" \

@@ -29,6 +29,8 @@ static cvar_t *vr_crosshair;	// diamètre apparent du viseur en degrés, 0 = cou
 static cvar_t *vr_gunscale;
 static cvar_t *vr_gunx, *vr_guny, *vr_gunz;	// décalage de l'arme : avant, droite, haut (unités)
 static cvar_t *vr_movesnap;		// recale le déplacement sur les axes du pmove (degrés)
+static cvar_t *vr_aircone;		// en l'air, stick à moins de ce nombre de degrés d'un axe = cet axe (45 = toujours)
+static cvar_t *vr_trace;		// 1 = journal des déplacements dans le journal console (logconsole)
 static cvar_t *vr_movedir;		// déplacement orienté : 0 = tête, 1 = main gauche
 static cvar_t *vr_debug;		// tests : 1 = position, cap et commande deux fois par seconde ; 2 = une ligne par image
 
@@ -149,6 +151,8 @@ void CG_VR_Init( void )
 	vr_guny = trap_Cvar_Get( "vr_guny", "0", CVAR_ARCHIVE );
 	vr_gunz = trap_Cvar_Get( "vr_gunz", "0.5", CVAR_ARCHIVE );
 	vr_movesnap = trap_Cvar_Get( "vr_movesnap", "12", CVAR_ARCHIVE );
+	vr_aircone = trap_Cvar_Get( "vr_aircone", "45", CVAR_ARCHIVE );
+	vr_trace = trap_Cvar_Get( "vr_trace", "0", 0 );
 	vr_movedir = trap_Cvar_Get( "vr_movedir", "0", CVAR_ARCHIVE );
 	vr_debug = trap_Cvar_Get( "vr_debug", "0", 0 );
 
@@ -283,6 +287,26 @@ void CG_VR_ModifyCmd( usercmd_t *cmd, vec3_t viewangles )
 	if( !f && !s && !vr_debug->integer )
 		return;
 
+	// En l'air (ou saut tenu), le pmove ne courbe la trajectoire qu'avec une commande d'un seul axe : sans cela un
+	// pouce un peu en biais fige la direction. On garde l'axe dominant du STICK, avant rotation vers les angles envoyés.
+	const bool airborne = !special && ( cg.predictedGroundEntity == -1 || cmd->upmove > 0 );
+	if( airborne && ( f || s ) )
+	{
+		float cone = vr_aircone->value;
+		clamp( cone, 0, 45 );
+		const float len = sqrt( f * f + s * s ), slope = tan( DEG2RAD( cone ) );
+		if( fabs( s ) <= fabs( f ) * slope )
+		{
+			f = f > 0 ? len : -len;
+			s = 0;
+		}
+		else if( fabs( f ) <= fabs( s ) * slope )
+		{
+			s = s > 0 ? len : -len;
+			f = 0;
+		}
+	}
+
 	const float aimOffset = bodyYaw + moveYaw - view[YAW]; // DEG2RAD ne parenthèse pas son argument
 	float d = DEG2RAD( aimOffset );
 	float nf = f * cos( d ) + s * sin( d );
@@ -314,6 +338,20 @@ void CG_VR_ModifyCmd( usercmd_t *cmd, vec3_t viewangles )
 
 	cmd->forwardmove = nf;
 	cmd->sidemove = ns;
+
+	if( vr_trace->integer && ( rawF || rawS ) )
+	{
+		static unsigned int traceNext;
+		if( cg.realTime >= traceNext )
+		{
+			traceNext = cg.realTime + 250;
+			const float *vel = ps->pmove.velocity;
+			CG_Printf( "vrtrace sol %d saut %d mode %d tete %.0f gauche %.0f ok %d cap %.0f envoye %.0f vitesse %.0f direction %.0f stick %.2f %.2f cmd %.2f %.2f\n",
+				cg.predictedGroundEntity != -1, cmd->upmove > 0, vr_movedir->integer, headYaw,
+				vrs.state.leftValid ? CG_VR_HeadYaw( &vrs.state.left ) : 0.0f, vrs.state.leftValid != 0, bodyYaw, view[YAW],
+				sqrt( vel[0] * vel[0] + vel[1] * vel[1] ), RAD2DEG( atan2( vel[1], vel[0] ) ), rawS, rawF, ns, nf );
+		}
+	}
 
 	if( vr_debug->integer )
 	{

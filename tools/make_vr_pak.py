@@ -28,11 +28,73 @@ def select(cvar, values):
 
 INPUTS = "array<Element @>inputs = cast<Element @>(optForm).getElementsByTagName( 'input' );"
 
+# page « VR controls » : commandes proposées pour chaque bouton (valeur du bind, libellé)
+ACTIONS = [
+    ('+attack', 'Fire'), ('+moveup', 'Jump'), ('+movedown', 'Crouch / slide'), ('+special', 'Dash / walljump'),
+    ('+vr_quarterturn', 'Notch turn (hold)'), ('vr_turnaround', 'Turn around'), ('weapnext', 'Next weapon'),
+    ('weapprev', 'Previous weapon'), ('weaplast', 'Last weapon'), ('use Gunblade', 'Gunblade'),
+    ('use Machinegun', 'Machinegun'), ('use Riotgun', 'Riotgun'), ('use Grenade Launcher', 'Grenade launcher'),
+    ('use Rocket Launcher', 'Rocket launcher'), ('use Plasmagun', 'Plasmagun'), ('use Lasergun', 'Lasergun'),
+    ('use Electrobolt', 'Electrobolt'), ('+scores', 'Scoreboard'), ('ready', 'Ready up'), ('vote yes', 'Vote yes'),
+    ('vote no', 'Vote no'), ('vr_recenter', 'Recenter view'), ('none', 'Nothing'),
+]
+# listes placées au bout des traits de l'image (tools/render_controllers.py) : cvar, libellé, x, y (dp)
+BUTTONS = [
+    ('vr_btn_lstick', 'Left stick click', 0, 21), ('vr_btn_y', 'Y button', 0, 77), (None, 'Menu button', 0, 129),
+    ('vr_btn_x', 'X button', 0, 181), ('vr_btn_ltrigger', 'Left trigger', 0, 273), ('vr_btn_lgrip', 'Left grip', 0, 339),
+    ('vr_btn_b', 'B button', 834, 1), ('vr_btn_stickup', 'Turn stick up', 834, 45),
+    ('vr_btn_rstick', 'Right stick click', 834, 89), ('vr_btn_stickdown', 'Turn stick down', 834, 133),
+    ('vr_btn_a', 'A button', 834, 179), ('vr_btn_rtrigger', 'Right trigger', 834, 273),
+    ('vr_btn_rgrip', 'Right grip', 834, 339),
+]
+SETTINGS = [
+    ('vr_movedir', 'Move toward', [('0', 'Where you look'), ('1', 'Left hand')]),
+    ('vr_turnmode', 'Right stick turns', [('0', 'Smoothly'), ('1', 'In notches')]),
+    ('vr_snapturn', 'Notch angle', [('30', '30 degrees'), ('45', '45 degrees'), ('60', '60 degrees'),
+                                    ('90', '90 degrees'), ('0', 'No notches')]),
+    ('vr_turnspeed', 'Smooth turn speed', [('100', 'Slow'), ('150', 'Medium'), ('200', 'Fast'), ('250', 'Faster'),
+                                           ('300', 'Fastest')]),
+    ('vr_swapsticks', 'Sticks', [('0', 'Move left, turn right'), ('1', 'Move right, turn left')]),
+    ('vr_haptics', 'Vibration', [('1', 'On'), ('0', 'Off')]),
+    ('vr_refresh', 'Refresh rate', [('72', '72 Hz'), ('90', '90 Hz'), ('120', '120 Hz')]),
+    ('vr_resscale', 'Resolution', [('1.0', 'Standard'), ('1.2', 'Sharp'), ('1.35', 'Sharpest')]),
+    ('vr_msaa', 'Anti-aliasing', [('4', '4x'), ('1', 'Off')]),
+    ('vr_padimage', 'Controller picture', [('auto', 'Auto'), ('quest2', 'Quest 2'), ('quest3', 'Quest 3 / 3S')]),
+    ('vr_aircone', 'Air steering', [('45', 'Forgiving'), ('25', 'Normal'), ('0', 'Off')]),
+]
+PICTURES = ['ui/porkui/gfx/vr/pad_quest2.png', 'ui/porkui/gfx/vr/pad_quest3.png']
+
+
+def field(cvar, label, x, y, options, cls=''):
+    head = f'\t\t\t\t<div class="vr-field {cls}" style="left: {x}dp; top: {y}dp;"><span class="vr-label">{label}</span>'
+    if cvar is None:
+        return head + '<span class="vr-fixed">Opens this menu</span></div>'
+    change = ' onchange="$onPadImage"' if cvar == 'vr_padimage' else ''
+    opts = ''.join(f'<option value="{v}">{t}</option>' for v, t in options)
+    return head + f'<select cvar="{cvar}" realtime="1"{change}>{opts}</select></div>'
+
+
+def controls_fields():
+    out = [field(cvar, label, x, y, ACTIONS) for cvar, label, x, y in BUTTONS]
+    # réglages sous l'image, six par ligne ; leurs listes sont plus courtes pour rester à l'écran
+    out += [field(cvar, label, 171 * (i % 6), 446 + 50 * (i // 6), options, 'vr-low')
+            for i, (cvar, label, options) in enumerate(SETTINGS)]
+    return '\n'.join(out)
+
+
 PATCHES = {
     'ui/porkui/template.rml': [
-        # « Solo » dans la barre du haut, à côté de « Play »
+        # « Solo » et « Controls » dans la barre du haut, à côté de « Play »
         ('onclick="$openTutorialDialog">Play</a>',
-         'onclick="$openTutorialDialog">Play</a>\n\t\t<a href="solo.rml" id="link_solo">Solo</a>'),
+         'onclick="$openTutorialDialog">Play</a>\n\t\t<a href="solo.rml" id="link_solo">Solo</a>'
+         '\n\t\t<a href="vrcontrols.rml" id="link_vrcontrols">Controls</a>'),
+    ],
+    'ui/porkui/game.rml': [
+        # et dans le menu en jeu
+        ('<a id="link-players" href="blocklist.rml" class="styled-button">Players</a>',
+         '<a id="link-vrcontrols" href="vrcontrols.rml" class="styled-button">VR controls</a>\n\t\t\t'
+         '<a id="link-players" href="blocklist.rml" class="styled-button">Players</a>'),
+        ("showMenuButton( 'btn-return' );", "showMenuButton( 'link-vrcontrols' );\n\t\t\tshowMenuButton( 'btn-return' );"),
     ],
     'ui/porkui/game_local.rml': [
         # des listes à la manette au lieu de champs à taper
@@ -105,6 +167,11 @@ def main():
     options = '\n'.join(f'\t\t\t\t\t<option value="{n}">{escape(t) + "  (" + n + ")" if t else n}</option>' for n, t in maps)
     solo = (ROOT / 'android/ui/porkui/solo.rml').read_text(encoding='utf-8')
     files['ui/porkui/solo.rml'] = solo.replace('@MAPS@', options)
+    controls = (ROOT / 'android/ui/porkui/vrcontrols.rml').read_text(encoding='utf-8')
+    files['ui/porkui/vrcontrols.rml'] = controls.replace('@FIELDS@', controls_fields())
+    files['ui/porkui/css/vr_controls.rcss'] = (ROOT / 'android/ui/porkui/css/vr_controls.rcss').read_text(encoding='utf-8')
+    for picture in PICTURES:
+        files[picture] = (ROOT / 'android' / picture).read_bytes()
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
@@ -117,7 +184,7 @@ def main():
     if out.exists() and out.read_bytes() == buf.getvalue():
         return
     out.write_bytes(buf.getvalue())
-    print(f'{out.name} : {len(files)} pages, {len(maps)} cartes avec bots')
+    print(f'{out.name} : {len(files)} fichiers, {len(maps)} cartes avec bots')
 
 
 if __name__ == '__main__':

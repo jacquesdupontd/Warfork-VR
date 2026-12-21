@@ -1,0 +1,66 @@
+<rml>
+<head>
+	<title>vrcontrols</title>
+	<link type="text/template" href="template.rml" />
+	<link type="text/css" rel="stylesheet" href="css/vr_controls.rcss" />
+	<script>
+		// Warfork VR : boutons, rotation et affichage. Chaque liste écrit son cvar tout de suite (realtime).
+		ElementOptionsForm @vrForm;
+		Element @vrPad;
+
+		void onVrLoad( Element @body, Event @evt )
+		{
+			Cvar padImage( 'vr_padimage', 'auto', CVAR_ARCHIVE );
+			Cvar moveDir( 'vr_movedir', '0', CVAR_ARCHIVE );
+			Cvar airCone( 'vr_aircone', '45', CVAR_ARCHIVE );	// created here: the game only creates it when a map first loads
+			onTemplateLoad( body, evt );
+			@vrForm = body.getElementById( 'vr-form' );
+			@vrPad = body.getElementById( 'vr-pad' );
+		}
+
+		void showPad()
+		{
+			if( @vrPad == null )
+				return;
+			String image = Cvar( 'vr_padimage', 'auto', 0 ).string;
+			if( image == 'auto' )
+				image = Cvar( 'vr_headset', '', 0 ).string == 'quest2' ? 'quest2' : 'quest3';
+			vrPad.setAttr( 'src', '/ui/porkui/gfx/vr/pad_' + image + '.png' );
+		}
+
+		void onVrShow( Element @body, Event @evt )
+		{
+			onTemplateShow( body, @evt );
+			vrForm.storeOptions();
+			showPad();
+			animationsOnShow();
+		}
+
+		void onPadImage( Element @elem, Event @evt )
+		{
+			showPad();
+		}
+
+		void onVrReset( Element @elem, Event @evt )
+		{
+			game.exec( 'vr_controls_reset\n' );
+			vrForm.storeOptions();
+		}
+	</script>
+</head>
+<body template="porkui" onload="$onVrLoad" onshow="$onVrShow">
+	<div id="leftside">
+		<optionsform id="vr-form">
+			<div id="vr-controls">
+				<img id="vr-pad" src="/ui/porkui/gfx/vr/pad_quest3.png" />
+@FIELDS@
+				<div id="vr-actions">
+					<button onclick="$onVrReset">Reset controls</button>
+					<button onclick="window.history_back();">Back</button>
+					<span class="vr-hint">A button set to "Notch turn" switches the right stick while held.</span>
+				</div>
+			</div>
+		</optionsform>
+	</div>
+</body>
+</rml>

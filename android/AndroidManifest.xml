@@ -36,7 +36,7 @@
         android:debuggable="true">
 
         <profileable android:shell="true" />
-        <meta-data android:name="com.oculus.supportedDevices" android:value="quest3|quest3s" />
+        <meta-data android:name="com.oculus.supportedDevices" android:value="quest2|quest3|quest3s" />
 
         <activity
             android:name="io.port0r.warforkvr.WarforkActivity"

@@ -3,18 +3,18 @@
   "unorm_is_linear": false,
   "keyframes": [
     { "frame": 0, "head": { "position": [0, 1.6, 0], "yaw": 0 },
-      "right": { "position": [0.18, 1.32, -0.35], "euler_deg": [0, 0, 0], "thumbstick": [0, 0], "squeeze": 0, "buttons": { "thumbstick": false } },
-      "left": { "position": [-0.18, 1.3, -0.3], "euler_deg": [0, 0, 0], "thumbstick": [0, 0], "buttons": { "y": false, "thumbstick": false } } },
+      "right": { "position": [0.18, 1.32, -0.35], "euler_deg": [0, 0, 0], "thumbstick": [0, 0], "buttons": { "thumbstick": false } },
+      "left": { "position": [-0.18, 1.3, -0.3], "euler_deg": [0, 0, 0], "thumbstick": [0, 0], "squeeze": 0, "buttons": { "y": false, "thumbstick": false } } },
     { "frame": 1599, "right": { "thumbstick": [0, 0] } },
     { "frame": 1600, "right": { "thumbstick": [1, 0] } },
     { "frame": 1639, "right": { "thumbstick": [1, 0] } },
     { "frame": 1640, "right": { "thumbstick": [0, 0] } },
-    { "frame": 1659, "right": { "squeeze": 0 } },
-    { "frame": 1660, "right": { "squeeze": 1 } },
+    { "frame": 1659, "left": { "squeeze": 0 } },
+    { "frame": 1660, "left": { "squeeze": 1 } },
     { "frame": 1669, "right": { "thumbstick": [0, 0] } },
     { "frame": 1670, "right": { "thumbstick": [1, 0] } },
-    { "frame": 1681, "right": { "squeeze": 1 } },
-    { "frame": 1682, "right": { "squeeze": 0 } },
+    { "frame": 1681, "left": { "squeeze": 1 } },
+    { "frame": 1682, "left": { "squeeze": 0 } },
     { "frame": 1695, "right": { "thumbstick": [1, 0] } },
     { "frame": 1696, "right": { "thumbstick": [0, 0] } },
     { "frame": 1709, "left": { "buttons": { "thumbstick": false } } },
@@ -33,9 +33,9 @@
     { "frame": 1770, "right": { "buttons": { "thumbstick": true } } },
     { "frame": 1775, "right": { "buttons": { "thumbstick": true } } },
     { "frame": 1776, "right": { "buttons": { "thumbstick": false } } },
-    { "frame": 1789, "right": { "squeeze": 0 } },
-    { "frame": 1790, "right": { "squeeze": 1 } },
-    { "frame": 1793, "right": { "squeeze": 1 } },
-    { "frame": 1794, "right": { "squeeze": 0 } }
+    { "frame": 1789, "left": { "squeeze": 0 } },
+    { "frame": 1790, "left": { "squeeze": 1 } },
+    { "frame": 1793, "left": { "squeeze": 1 } },
+    { "frame": 1794, "left": { "squeeze": 0 } }
   ]
 }

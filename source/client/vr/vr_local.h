@@ -79,6 +79,7 @@ static inline float VR_Yaw( XrQuaternionf q )
 /* vr_main.c */
 bool VR_HudRay( const XrPosef *aim, float *u, float *v );  /* rayon -> quad du HUD, u,v dans [0,1] */
 void VR_Recenter( void );
+void VR_DisplayDefaults( void );  /* configs exécutés : casque et réglages d'affichage (une fois) */
 
 /* vr_input.c */
 bool VR_InputInit( XrInstance instance );

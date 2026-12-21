@@ -15,7 +15,6 @@
 			Cvar bots( 'ui_solo_bots', '3', CVAR_ARCHIVE );
 			Cvar skill( 'ui_solo_skill', '1', CVAR_ARCHIVE );
 			Cvar instagib( 'ui_solo_instagib', '0', CVAR_ARCHIVE );
-			Cvar moveDir( 'vr_movedir', '0', CVAR_ARCHIVE );
 
 			onTemplateLoad( body, evt );
 
@@ -101,13 +100,6 @@
 
 				<div class="title">Instagib</div>
 				<input cvar="ui_solo_instagib" type="checkbox" class="checkbox"/>
-				<br />
-
-				<div class="title">Move toward</div>
-				<select cvar="vr_movedir">
-					<option value="0">Where you look</option>
-					<option value="1">Left hand</option>
-				</select>
 				<br />
 
 				<br />
