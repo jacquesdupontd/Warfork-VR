@@ -8,7 +8,7 @@ La tête ne sert qu'au rendu et au déplacement ; les angles envoyés au serveur
 
 #include "cg_local.h"
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 
 #include "../vr/vr_shared.h"
 
@@ -27,6 +27,8 @@ static cvar_t *vr_crosshair;	// diamètre apparent du viseur en degrés, 0 = cou
 static cvar_t *vr_gunscale;
 static cvar_t *vr_gunx, *vr_guny, *vr_gunz;	// décalage de l'arme : avant, droite, haut (unités)
 static cvar_t *vr_movesnap;		// recale le déplacement sur les axes du pmove (degrés)
+static cvar_t *vr_movedir;		// déplacement orienté : 0 = tête, 1 = main gauche
+static cvar_t *vr_debug;		// écrit position, cap et commande deux fois par seconde (tests)
 
 static struct
 {
@@ -143,6 +145,8 @@ void CG_VR_Init( void )
 	vr_guny = trap_Cvar_Get( "vr_guny", "0", CVAR_ARCHIVE );
 	vr_gunz = trap_Cvar_Get( "vr_gunz", "0.5", CVAR_ARCHIVE );
 	vr_movesnap = trap_Cvar_Get( "vr_movesnap", "12", CVAR_ARCHIVE );
+	vr_movedir = trap_Cvar_Get( "vr_movedir", "0", CVAR_ARCHIVE );
+	vr_debug = trap_Cvar_Get( "vr_debug", "0", 0 );
 
 	// pas d'effet de zoom ni de vue réduite dans le casque
 	trap_Cvar_Set( "cg_showZoomEffect", "0" );
@@ -226,16 +230,21 @@ void CG_VR_ModifyCmd( usercmd_t *cmd, vec3_t viewangles )
 
 	// déplacement : les sticks sont relatifs à la tête, le pmove attend des axes relatifs à la visée
 	float f = cmd->forwardmove, s = cmd->sidemove;
+	const float rawF = f, rawS = s;
 	const bool special = ( cmd->buttons & BUTTON_SPECIAL ) != 0;
 
-	// dash sans direction : vers où l'on regarde, pas vers où l'on vise
+	// cap du déplacement : le regard, ou la main gauche (tirer d'un côté en courant ailleurs)
+	const float moveYaw = ( vr_movedir->integer == 1 && vrs.state.leftValid ) ? CG_VR_HeadYaw( &vrs.state.left ) : headYaw;
+
+	// dash sans direction : vers le cap du déplacement, pas vers où l'on vise
 	if( special && pmtype == PM_NORMAL && !f && !s )
 		f = 0.1f;
 
-	if( !f && !s )
+	if( !f && !s && !vr_debug->integer )
 		return;
 
-	float d = DEG2RAD( bodyYaw + headYaw - aim[YAW] );
+	const float aimOffset = bodyYaw + moveYaw - aim[YAW]; // DEG2RAD ne parenthèse pas son argument
+	float d = DEG2RAD( aimOffset );
 	float nf = f * cos( d ) + s * sin( d );
 	float ns = s * cos( d ) - f * sin( d );
 
@@ -264,6 +273,20 @@ void CG_VR_ModifyCmd( usercmd_t *cmd, vec3_t viewangles )
 
 	cmd->forwardmove = nf;
 	cmd->sidemove = ns;
+
+	if( vr_debug->integer )
+	{
+		static unsigned int next;
+		if( cg.realTime >= next )
+		{
+			next = cg.realTime + 500;
+			vec4_t sticks;
+			trap_IN_GetThumbsticks( sticks );
+			CG_Printf( "vrdebug pos %.0f %.0f %.0f vel %.0f cap %.1f tete %.1f visee %.1f %.1f avance %.2f cote %.2f boutons %d entree %.2f %.2f stick %.2f %.2f\n",
+				ps->pmove.origin[0], ps->pmove.origin[1], ps->pmove.origin[2], VectorLength( ps->pmove.velocity ),
+				bodyYaw, headYaw, aim[PITCH], aim[YAW], cmd->forwardmove, cmd->sidemove, cmd->buttons, rawF, rawS, sticks[0], sticks[1] );
+		}
+	}
 }
 
 /*
@@ -507,7 +530,7 @@ void CG_VR_OffsetProjectile( const centity_t *cent, vec3_t origin )
 		VectorMA( origin, min( frac, 1.0f ), cent->linearProjectileViewerSource, origin );
 }
 
-#else // !__ANDROID__
+#else // !WF_VR
 
 bool CG_VR_Active( void ) { return false; }
 void CG_VR_Init( void ) {}

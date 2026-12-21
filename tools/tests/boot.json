@@ -1,0 +1,10 @@
+{
+  "max_frames": 1800,
+  "unorm_is_linear": false,
+  "capture": { "every": 300, "layers": true, "last": true },
+  "keyframes": [
+    { "frame": 0, "head": { "position": [0, 1.6, 0], "yaw": 0, "pitch": 0 },
+      "right": { "position": [0.18, 1.32, -0.35], "euler_deg": [0, 0, 0] },
+      "left": { "position": [-0.18, 1.3, -0.3], "euler_deg": [0, 0, 0] } }
+  ]
+}

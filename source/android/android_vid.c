@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "android_sys.h"
 #include "../client/client.h"
+#include "../client/vr/vr_client.h"
 
 #define VID_ANDROID_HUD_WIDTH	1920
 #define VID_ANDROID_HUD_HEIGHT	1080
@@ -57,7 +58,7 @@ void VID_UpdateWindowPosAndSize( int x, int y ) {
 }
 
 float VID_GetPixelRatio( void ) {
-	return 1.0f;
+	return VR_UiScale();
 }
 
 rserr_t VID_Sys_Init( const char *applicationName, const char *screenshotsPrefix, int startupColor,

@@ -785,7 +785,7 @@ static bool R_RegisterGLExtensions( void )
 			int val = 0;
 
 			// LadyHavoc: this is blocked on Mac OS X because the drivers claim support but often can't accelerate it or crash when used.
-#ifndef __APPLE__
+#if !defined( __APPLE__ ) || defined( WF_VR )
 			if( glConfig.ext.vertex_shader )
 				qglGetIntegerv( GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS_ARB, &val );
 #endif
@@ -986,14 +986,14 @@ static void R_Register( const char *screenshotsPrefix )
 	r_outlines_scale = ri.Cvar_Get( "r_outlines_scale", "1", CVAR_ARCHIVE );
 	r_outlines_cutoff = ri.Cvar_Get( "r_outlines_cutoff", "712", CVAR_ARCHIVE );
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 	r_soft_particles = ri.Cvar_Get( "r_soft_particles", "0", CVAR_ARCHIVE ); // copie de profondeur trop chère sur tuile
 #else
 	r_soft_particles = ri.Cvar_Get( "r_soft_particles", "1", CVAR_ARCHIVE );
 #endif
 	r_soft_particles_scale = ri.Cvar_Get( "r_soft_particles_scale", "0.02", CVAR_ARCHIVE );
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 	r_fxaa = ri.Cvar_Get( "r_fxaa", "0", CVAR_ARCHIVE ); // le MSAA des cibles VR le remplace
 #else
 	r_fxaa = ri.Cvar_Get( "r_fxaa", "1", CVAR_ARCHIVE );
@@ -1035,7 +1035,7 @@ static void R_Register( const char *screenshotsPrefix )
 
 	r_maxglslbones = ri.Cvar_Get( "r_maxglslbones", STR_TOSTR( MAX_GLSL_UNIFORM_BONES ), CVAR_LATCH_VIDEO );
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 	// session OpenXR et contexte GL restent sur un seul fil
 	r_multithreading = ri.Cvar_Get( "r_multithreading", "0", CVAR_ARCHIVE|CVAR_LATCH_VIDEO );
 #else
@@ -1233,7 +1233,7 @@ static rserr_t R_PostInit( void )
 
 	glConfig.versionHash = R_GLVersionHash( glConfig.vendorString, glConfig.rendererString,
 		glConfig.versionString );
-#ifdef __ANDROID__
+#ifdef WF_VR
 	glConfig.multithreading = false; // imposé : le client rend et soumet à OpenXR sur le même fil
 #else
 	glConfig.multithreading = r_multithreading->integer != 0 && !strstr( glConfig.vendorString, "nouveau" );

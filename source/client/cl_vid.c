@@ -130,7 +130,7 @@ static void VID_NewWindow( int width, int height )
 static rserr_t VID_Sys_Init_( void *parentWindow, bool verbose )
 {
 	rserr_t res;
-#ifdef __ANDROID__
+#ifdef WF_VR
 	int *xpm_icon = NULL; // pas d'icône de fenêtre (et icons/ n'est pas dans le dépôt)
 #else
 #include APP_XPM_ICON
@@ -282,7 +282,7 @@ static void VID_UnloadRefresh( void )
 {
 	if( vid_ref_libhandle ) {
 		if( vid_ref_active ) {
-#ifdef __ANDROID__
+#ifdef WF_VR
 			// la session OpenXR tient le contexte EGL de ref_gl (vid_restart, quit)
 			VR_BeforeVideoShutdown();
 #endif

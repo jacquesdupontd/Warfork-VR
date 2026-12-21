@@ -2349,6 +2349,12 @@ static void CL_InitLocal( void )
   		cvar_t *steam_id = Cvar_Get( "steam_id", "", CVAR_USERINFO | CVAR_READONLY );
 		STEAMSHIM_sendRPC(&request,sizeof(struct steam_rpc_shim_common_s), steam_id , CL_RPC_cb_steam_id, &syncIndex);
 	}
+#ifdef WF_VR
+	else {
+		/* pas de Steam au casque : tant que steam_id est vide, le menu principal reste sur « Steam could not be found » */
+		Cvar_Get( "steam_id", "0", CVAR_USERINFO | CVAR_READONLY );
+	}
+#endif
 	STEAMSHIM_subscribeEvent(EVT_P2P_CONNECTION_CHANGED, NULL, CL_EVT_cb_connection_changed);
 	STEAMSHIM_waitDispatchSync(syncIndex);
 
@@ -2875,7 +2881,7 @@ void CL_Frame( int realmsec, int gamemsec )
 		roundingMsec += max( ( 1000.0f / maxFps ), 1.0f ) - minMsec;
 #endif
 	}
-#ifdef __ANDROID__
+#ifdef WF_VR
 	else if( VR_SessionRunning() )
 	{
 		// c'est xrWaitFrame qui cadence : ni cl_maxfps ni le plafond "fenêtre inactive"
@@ -2917,7 +2923,7 @@ void CL_Frame( int realmsec, int gamemsec )
 
 		sleep = sleep || (cls.state == CA_CINEMATIC || cls.state == CA_DISCONNECTED);
 		sleep = sleep || !VID_AppIsActive(); // FIXME: not sure about listen server here..
-#ifdef __ANDROID__
+#ifdef WF_VR
 		if( VR_SessionRunning() )
 			sleep = false;
 #endif

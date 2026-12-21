@@ -1,9 +1,11 @@
 /*
  * Warfork VR - instance, session, swapchains, boucle d'image et poses OpenXR.
  */
-#ifdef __ANDROID__
+#ifdef WF_VR
 
+#ifdef __ANDROID__
 #include <sys/syscall.h>
+#endif
 #include "vr_local.h"
 
 #define GL_RGBA8_VR			0x8058
@@ -20,7 +22,6 @@ typedef struct {
 } vr_swapchain_t;
 
 static struct {
-	struct android_app *app;
 	XrInstance instance;
 	XrSystemId system;
 	bool hasRefreshExt, hasPerfExt, hasThreadExt;
@@ -28,6 +29,7 @@ static struct {
 	XrSession session;
 	XrSessionState state;
 	bool running, focused;
+	bool exiting;                              /* EXITING reçu : ne pas recréer de session */
 	XrSpace localSpace, viewSpace, appSpace;   /* appSpace = LOCAL décalé par le recentrage */
 	XrPosef spaceOffset;
 	int64_t retryTime;
@@ -57,7 +59,7 @@ static struct {
 	XrCompositionLayerProjectionView projViews[2];
 } vr = { .spaceOffset = { { 0, 0, 0, 1 }, { 0, 0, 0 } }, .head = { { 0, 0, 0, 1 }, { 0, 0, 0 } } };
 
-static cvar_t *vr_worldscale, *vr_resscale, *vr_refresh, *vr_msaa, *vr_huddist, *vr_hudwidth;
+static cvar_t *vr_worldscale, *vr_resscale, *vr_refresh, *vr_msaa, *vr_huddist, *vr_hudwidth, *vr_uiscale;
 
 static void VR_Cvars( void )
 {
@@ -69,6 +71,14 @@ static void VR_Cvars( void )
 	vr_msaa = Cvar_Get( "vr_msaa", "4", CVAR_ARCHIVE );
 	vr_huddist = Cvar_Get( "vr_huddist", "2.0", CVAR_ARCHIVE );
 	vr_hudwidth = Cvar_Get( "vr_hudwidth", "2.4", CVAR_ARCHIVE );
+	vr_uiscale = Cvar_Get( "vr_uiscale", "1.5", CVAR_ARCHIVE );
+}
+
+/* échelle des menus et de la console sur le panneau : le HUD fait 1080 lignes, l'interface en demande 600 */
+float VR_UiScale( void )
+{
+	VR_Cvars();
+	return bound( 1.0f, vr_uiscale->value, 1.8f );
 }
 
 /* ------------------------------------------------------------------ instance */
@@ -82,25 +92,12 @@ static bool VR_GetSystem( void )
 	return VR_Check( xrGetSystem( vr.instance, &info, &vr.system ), "xrGetSystem" );
 }
 
-void VR_Android_Init( struct android_app *app )
+/* instance et système ; platformExt / next : ce que la plateforme ajoute à xrCreateInstance */
+static void VR_CreateInstance( const char *platformExt, const void *next )
 {
-	JNIEnv *env = NULL;
-	PFN_xrInitializeLoaderKHR initLoader = NULL;
 	XrExtensionProperties props[256];
 	const char *enabled[8];
 	uint32_t count = 0, n = 0, i;
-
-	vr.app = app;
-	/* le runtime appelle du Java depuis ce fil */
-	( *app->activity->vm )->AttachCurrentThread( app->activity->vm, &env, NULL );
-
-	xrGetInstanceProcAddr( XR_NULL_HANDLE, "xrInitializeLoaderKHR", (PFN_xrVoidFunction *)&initLoader );
-	if( initLoader ) {
-		XrLoaderInitInfoAndroidKHR li = { XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR };
-		li.applicationVM = app->activity->vm;
-		li.applicationContext = app->activity->clazz;
-		VR_Check( initLoader( (const XrLoaderInitInfoBaseHeaderKHR *)&li ), "xrInitializeLoaderKHR" );
-	}
 
 	for( i = 0; i < 256; i++ ) {
 		memset( &props[i], 0, sizeof( props[i] ) );
@@ -110,7 +107,7 @@ void VR_Android_Init( struct android_app *app )
 		return;
 
 	enabled[n++] = XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME;
-	enabled[n++] = XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME;
+	enabled[n++] = platformExt;
 	for( i = 0; i < count; i++ ) {
 		const char *name = props[i].extensionName;
 		if( !strcmp( name, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME ) ) {
@@ -119,18 +116,16 @@ void VR_Android_Init( struct android_app *app )
 		} else if( !strcmp( name, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME ) ) {
 			vr.hasPerfExt = true;
 			enabled[n++] = XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME;
+#ifdef __ANDROID__
 		} else if( !strcmp( name, XR_KHR_ANDROID_THREAD_SETTINGS_EXTENSION_NAME ) ) {
 			vr.hasThreadExt = true;
 			enabled[n++] = XR_KHR_ANDROID_THREAD_SETTINGS_EXTENSION_NAME;
+#endif
 		}
 	}
 
-	XrInstanceCreateInfoAndroidKHR android = { XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR };
-	android.applicationVM = app->activity->vm;
-	android.applicationActivity = app->activity->clazz;
-
 	XrInstanceCreateInfo info = { XR_TYPE_INSTANCE_CREATE_INFO };
-	info.next = &android;
+	info.next = next;
 	strcpy( info.applicationInfo.applicationName, "Warfork VR" );
 	strcpy( info.applicationInfo.engineName, "qfusion" );
 	info.applicationInfo.apiVersion = XR_MAKE_VERSION( 1, 0, 34 );
@@ -145,6 +140,35 @@ void VR_Android_Init( struct android_app *app )
 	if( !VR_InputInit( vr.instance ) )
 		VRERR( "actions indisponibles" );
 }
+
+#ifdef __ANDROID__
+void VR_Android_Init( struct android_app *app )
+{
+	JNIEnv *env = NULL;
+	PFN_xrInitializeLoaderKHR initLoader = NULL;
+
+	/* le runtime appelle du Java depuis ce fil */
+	( *app->activity->vm )->AttachCurrentThread( app->activity->vm, &env, NULL );
+
+	xrGetInstanceProcAddr( XR_NULL_HANDLE, "xrInitializeLoaderKHR", (PFN_xrVoidFunction *)&initLoader );
+	if( initLoader ) {
+		XrLoaderInitInfoAndroidKHR li = { XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR };
+		li.applicationVM = app->activity->vm;
+		li.applicationContext = app->activity->clazz;
+		VR_Check( initLoader( (const XrLoaderInitInfoBaseHeaderKHR *)&li ), "xrInitializeLoaderKHR" );
+	}
+
+	XrInstanceCreateInfoAndroidKHR android = { XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR };
+	android.applicationVM = app->activity->vm;
+	android.applicationActivity = app->activity->clazz;
+	VR_CreateInstance( XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME, &android );
+}
+#else
+void VR_Host_Init( void )
+{
+	VR_CreateInstance( XR_MNDX_EGL_ENABLE_EXTENSION_NAME, NULL );
+}
+#endif
 
 /* ------------------------------------------------------------------ swapchains */
 
@@ -286,7 +310,13 @@ static bool VR_CreateSession( void )
 	if( !getReqs || !VR_Check( getReqs( vr.instance, vr.system, &reqs ), "exigences GLES" ) )
 		return false;
 
+#ifdef __ANDROID__
 	XrGraphicsBindingOpenGLESAndroidKHR binding = { XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR };
+#else
+	XrGraphicsBindingEGLMNDX binding = { XR_TYPE_GRAPHICS_BINDING_EGL_MNDX };
+	void *libegl = dlopen( WF_ANGLE_DIR "/libEGL.dylib", RTLD_NOW );
+	binding.getProcAddress = libegl ? (PFN_xrEglGetProcAddressMNDX)dlsym( libegl, "eglGetProcAddress" ) : NULL;
+#endif
 	binding.display = (EGLDisplay)display;
 	binding.config = (EGLConfig)config;
 	binding.context = (EGLContext)context;
@@ -323,10 +353,13 @@ static bool VR_CreateSession( void )
 	for( i = 0; i < count; i++ )
 		if( formats[i] == GL_RGBA8_VR )
 			vr.colorFormat = GL_RGBA8_VR;
-	/* le moteur écrit déjà en gamma : le compositeur doit lire les textures en sRGB */
+#ifdef __ANDROID__
+	/* le moteur écrit déjà en gamma : le compositeur doit lire les textures en sRGB.
+	   Hôte Mac : ANGLE Metal ne sait pas couper l'encodage sRGB, on reste en RGBA8 (unorm_is_linear false). */
 	for( i = 0; i < count; i++ )
 		if( formats[i] == GL_SRGB8_ALPHA8_VR )
 			vr.colorFormat = GL_SRGB8_ALPHA8_VR;
+#endif
 
 	if( !VR_InputAttach( vr.instance, vr.session ) )
 		VRERR( "manettes non attachées" );
@@ -366,12 +399,14 @@ static void VR_SessionBegun( void )
 			set( vr.session, XR_PERF_SETTINGS_DOMAIN_GPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT );
 		}
 	}
+#ifdef __ANDROID__
 	if( vr.hasThreadExt ) {
 		PFN_xrSetAndroidApplicationThreadKHR set = NULL;
 		xrGetInstanceProcAddr( vr.instance, "xrSetAndroidApplicationThreadKHR", (PFN_xrVoidFunction *)&set );
 		if( set )
 			set( vr.session, XR_ANDROID_THREAD_TYPE_RENDERER_MAIN_KHR, (uint32_t)syscall( SYS_gettid ) );
 	}
+#endif
 	VR_RequestRefresh();
 }
 
@@ -405,6 +440,7 @@ static void VR_StateChanged( XrSessionState state )
 		VR_Check( xrEndSession( vr.session ), "xrEndSession" );
 		break;
 	case XR_SESSION_STATE_EXITING:
+		vr.exiting = true;
 		VR_DestroySession();
 		Cbuf_ExecuteText( EXEC_APPEND, "quit\n" );
 		break;
@@ -600,6 +636,8 @@ void VR_BeginFrame( void )
 	VR_PollEvents();
 
 	if( vr.session == XR_NULL_HANDLE ) {
+		if( vr.exiting )
+			return;
 		/* ref_gl doit être chargé et son contexte courant */
 		if( !VID_RefreshIsActive() || Sys_Milliseconds() < vr.retryTime )
 			return;
@@ -851,8 +889,8 @@ static void VR_ConvertPose( const XrPosef *in, float scale, vr_pose_t *out )
 
 void VR_GetState( vr_state_t *out )
 {
-	XrPosef aim, grip;
-	bool aimValid, gripValid;
+	XrPosef aim, grip, left;
+	bool aimValid, gripValid, leftValid;
 	float scale = vr_worldscale && vr_worldscale->value > 1 ? vr_worldscale->value : 32.0f;
 	int i;
 
@@ -873,11 +911,13 @@ void VR_GetState( vr_state_t *out )
 		out->eye[i].tan[3] = tanf( fov->angleDown );
 	}
 
-	VR_InputPoses( &aim, &aimValid, &grip, &gripValid );
+	VR_InputPoses( &aim, &aimValid, &grip, &gripValid, &left, &leftValid );
 	out->aimValid = aimValid;
 	out->gripValid = gripValid;
+	out->leftValid = leftValid;
 	VR_ConvertPose( &aim, scale, &out->aim );
 	VR_ConvertPose( &grip, scale, &out->grip );
+	VR_ConvertPose( &left, scale, &out->left );
 }
 
-#endif // __ANDROID__
+#endif // WF_VR

@@ -373,7 +373,7 @@ static bool CL_GameModule_AddRawSamplesListener( struct cinematics_s *cin,
 
 //==============================================
 
-#ifndef __ANDROID__
+#ifndef WF_VR
 static void CL_GameModule_NoVRState( vr_state_t *out )
 {
 	memset( out, 0, sizeof( *out ) );
@@ -512,7 +512,7 @@ void CL_GameModule_Init( void )
 	import.IN_GetThumbsticks = IN_GetThumbsticks;
 	import.IN_IME_GetCandidates = IN_IME_GetCandidates;
 	import.IN_SupportedDevices = IN_SupportedDevices;
-#ifdef __ANDROID__
+#ifdef WF_VR
 	import.VR_GetState = VR_GetState;
 #else
 	import.VR_GetState = CL_GameModule_NoVRState;

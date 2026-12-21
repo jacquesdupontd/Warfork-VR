@@ -62,7 +62,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define GL_GLEXT_LEGACY
 #define GLX_GLXEXT_LEGACY
 
-#if defined (__ANDROID__)
+#if defined( WF_VR )
 // OpenGL ES 3.2 : ces en-têtes définissent GL_ES_VERSION_2_0, ce qui active les chemins ES du moteur
 # include <EGL/egl.h>
 # include <EGL/eglext.h>
@@ -86,7 +86,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 # include <OpenGL/glext.h>
 #endif
 
-#endif // __ANDROID__
+#endif // WF_VR
 
 #undef GL_GLEXT_LEGACY
 #undef GLX_GLXEXT_LEGACY
@@ -183,7 +183,7 @@ QGL_EXTERN	const char				*(*qglGetGLWExtensionsString)( void );
 #ifndef GL_ARB_vertex_buffer_object
 #define GL_ARB_vertex_buffer_object
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 // en arm64 les pointeurs ES de glBufferData/SubData sont sur 64 bits
 typedef GLintptr GLintptrARB;
 typedef GLsizeiptr GLsizeiptrARB;

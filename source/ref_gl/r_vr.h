@@ -4,7 +4,7 @@
 #ifndef R_VR_H
 #define R_VR_H
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 
 void R_VR_BeginFrame( void );           // début d'image : pose la cible HUD et l'efface en transparent
 void R_VR_EndFrame( void );             // fin d'image : rend la main à la surface factice

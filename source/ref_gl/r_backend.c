@@ -341,7 +341,7 @@ void RB_Cull( int cull )
 	rb.gl.faceCull = cull;
 }
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 /*
 * RB_HudBlendFunc
 *
@@ -455,7 +455,7 @@ void RB_SetState( int state )
 			if( !( rb.gl.state & GLSTATE_BLEND_MASK ) )
 				qglEnable( GL_BLEND );
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 			if( rb.gl.hudAlpha )
 				RB_HudBlendFunc( blendsrc, blenddst );
 			else
@@ -464,7 +464,7 @@ void RB_SetState( int state )
 		}
 		else
 		{
-#ifdef __ANDROID__
+#ifdef WF_VR
 			if( rb.gl.hudAlpha )
 			{
 				// opaque : l'alpha ne doit jamais trouer ce qui couvre déjà la couche
@@ -481,7 +481,7 @@ void RB_SetState( int state )
 	{
 		if( state & GLSTATE_NO_COLORWRITE )
 			qglColorMask( GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE );
-#ifdef __ANDROID__
+#ifdef WF_VR
 		else if( rb.gl.hudAlpha )
 			qglColorMask( GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE );
 #endif
@@ -706,7 +706,7 @@ void RB_BindFrameBufferObject( int object )
 
 	RFB_BindObject( object );
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 	RB_SetHudAlpha( object == 0 && R_VR_IsHudTarget() );
 #endif
 

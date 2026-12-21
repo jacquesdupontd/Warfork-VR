@@ -739,7 +739,7 @@ static void CL_DiscordJoinRequest( const DiscordUser *request )
  */
 void CL_InitDiscord( void )
 {
-#ifdef __ANDROID__
+#ifdef WF_VR
 	// pas de client Discord dans le casque : les autres appels Discord_* sont alors sans effet
 #else
 	static DiscordEventHandlers handlers = {

@@ -20,7 +20,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 // android_input.c -- les entrées viennent des manettes OpenXR (source/client/vr)
 
-#include "android_sys.h"
 #include "../client/client.h"
 #include "../client/vr/vr_client.h"
 

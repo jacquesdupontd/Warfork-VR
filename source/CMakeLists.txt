@@ -92,6 +92,7 @@ if (ANDROID)
     endif()
 
     set(CMAKE_SHARED_LIBRARY_SUFFIX "_${CMAKE_SYSTEM_PROCESSOR}.so")
+    add_compile_definitions(WF_VR=1)
     # mêmes options que la version Linux ; les exports des modules sont marqués QF_DLL_EXPORT
     add_compile_options(-fno-strict-aliasing -ffast-math -fvisibility=hidden -Wno-unused-function
         "$<$<COMPILE_LANGUAGE:C>:-Wno-error=incompatible-function-pointer-types>")
@@ -109,6 +110,23 @@ if (ANDROID)
     # son : OpenSL ES
     set(ALSOFT_REQUIRE_OPENSL ON CACHE BOOL "" FORCE)
     set(ALSOFT_BACKEND_WAVE OFF CACHE BOOL "" FORCE)
+endif()
+
+# Mac : le même code VR qu'au casque, en OpenGL ES (ANGLE) face au runtime OpenXR simulé HeadlessXR (tools/build_host.sh)
+option(WF_VR_HOST "Test hote de Warfork VR sur Mac, sans casque" OFF)
+if (WF_VR_HOST)
+    set(WF_DEPS_DIR "/Volumes/SSD-Agents/builds.noindex/warfork-vr/deps" CACHE PATH "ANGLE, en-tetes GLES, Tracy")
+    set(WF_HOST_XR_LOADER "/Volumes/SSD-Agents/builds.noindex/warfork-vr/openxr-loader-mac/src/loader/libopenxr_loader.dylib" CACHE FILEPATH "Loader OpenXR macOS")
+    set(WF_HOST_XR_INCLUDE "/Volumes/SSD-Agents/agents.noindex/OpenXR-SDK/include" CACHE PATH "En-tetes OpenXR")
+    add_compile_definitions(WF_VR=1 WF_VR_HOST=1 WF_ANGLE_DIR="${WF_DEPS_DIR}/angle")
+    add_compile_options(-fno-strict-aliasing -ffast-math -fvisibility=hidden -Wno-unused-function
+        "$<$<COMPILE_LANGUAGE:C>:-Wno-error=incompatible-function-pointer-types>")
+    include_directories(${CMAKE_CURRENT_SOURCE_DIR}/vr ${WF_DEPS_DIR}/gles-include ${WF_HOST_XR_INCLUDE})
+    set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    set(TRACY_STATIC ON CACHE BOOL "" FORCE)
+    set(USE_SYSTEM_CURL ON CACHE BOOL "" FORCE)
+    set(USE_SYSTEM_OPENAL ON CACHE BOOL "" FORCE)
 endif()
 
 set(LIBROCKET_DIR ${CMAKE_HOME_DIRECTORY}/../third-party/libRocket)
@@ -162,7 +180,7 @@ if (${CMAKE_SYSTEM_NAME} MATCHES "Windows")
 endif()
 
 # OS X specific settings
-if (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
+if (${CMAKE_SYSTEM_NAME} MATCHES "Darwin" AND NOT WF_VR_HOST)
     set(CMAKE_XCODE_ATTRIBUTE_GCC_C_LANGUAGE_STANDARD "gnu99")     # Use GNU99 standart for compiling C files
     set(CMAKE_XCODE_ATTRIBUTE_CLANG_CXX_LANGUAGE_STANDARD "c++11") # Use C++11 standart for compiling C++ files
     set(CMAKE_XCODE_ATTRIBUTE_CLANG_CXX_LIBRARY "libc++")          # Use modern libc++ instead of libstdc++
@@ -391,7 +409,7 @@ if (${CMAKE_SYSTEM_NAME} MATCHES "Windows")
         -DASSET_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/../assets
         -P ${CMAKE_CURRENT_SOURCE_DIR}/package_assets.cmake
         COMMENT "packaging assets ...")
-elseif (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
+elseif (${CMAKE_SYSTEM_NAME} MATCHES "Darwin" AND NOT WF_VR_HOST)
     add_custom_target(deploy
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         COMMAND ${CMAKE_COMMAND}

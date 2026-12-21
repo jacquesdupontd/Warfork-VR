@@ -48,6 +48,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #ifdef __ANDROID__
 #define QGL_EGL_LIBNAME "libEGL.so"
+#define QGL_GLES_LIBNAME "libGLESv3.so"
+#else // hôte de test Mac : ANGLE
+#define QGL_EGL_LIBNAME WF_ANGLE_DIR "/libEGL.dylib"
+#define QGL_GLES_LIBNAME WF_ANGLE_DIR "/libGLESv2.dylib"
 #endif
 
 static const char *_qglGetGLWExtensionsString( void );
@@ -129,10 +133,8 @@ const qgl_driverinfo_t *QGL_GetDriverInfo( void ) {
 	// libGLESv3 exporte toutes les fonctions du coeur ES 3.2
 	static const qgl_driverinfo_t driver =
 	{
-#ifdef __ANDROID__
-		"libGLESv3.so",
+		QGL_GLES_LIBNAME,
 		NULL
-#endif
 	};
 	return &driver;
 }

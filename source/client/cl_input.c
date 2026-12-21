@@ -708,7 +708,7 @@ void CL_UpdateCommandInput( void )
 	cmd->angles[1] = ANGLE2SHORT( cl.viewangles[1] );
 	cmd->angles[2] = ANGLE2SHORT( cl.viewangles[2] );
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 	// VR : les angles envoyés sont ceux de la manette, le déplacement suit la tête
 	if( cls.state == CA_ACTIVE && VR_SessionRunning() )
 		CL_GameModule_VRModifyCmd( cmd, cl.viewangles );

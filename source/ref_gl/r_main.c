@@ -984,7 +984,7 @@ static void R_SetupViewMatrices( void )
 		float *m = rn.projectionMatrix;
 
 		// mêmes plans proche/lointain que la projection symétrique, centre optique décalé
-		Matrix4_PerspectiveProjection( 90, 90, Z_NEAR, rn.farClip, 0, m );
+		Matrix4_PerspectiveProjection( 90, 90, Z_NEAR * 0.5f, rn.farClip, 0, m ); // arme tenue près du visage
 		m[0] = 2.0f / ( r - l );
 		m[5] = 2.0f / ( u - d );
 		m[8] = ( r + l ) / ( r - l );
@@ -1640,7 +1640,7 @@ void R_BeginFrame( float cameraSeparation, bool forceClear, bool forceVsync )
 
 	RB_BeginFrame();
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 	R_VR_BeginFrame();
 	if( R_VR_Active() )
 		forceClear = false; // la couche HUD est déjà effacée en transparent
@@ -1722,7 +1722,7 @@ void R_EndFrame( void )
 
 	RB_EndFrame();
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 	R_VR_EndFrame();
 #endif
 

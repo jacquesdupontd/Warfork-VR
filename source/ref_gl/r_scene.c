@@ -300,7 +300,7 @@ static void R_BlitTextureToScrFbo( const refdef_t *fd, image_t *image, int dstFb
 	RB_Scissor( 0, 0, rf.frameBufferWidth, rf.frameBufferHeight );
 }
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 /*
 * R_VR_RenderWorld
 *
@@ -414,7 +414,7 @@ void R_RenderScene( const refdef_t *fd )
 	fbFlags = 0;
 	rn.fbColorAttachment = rn.fbDepthAttachment = NULL;
 	
-#ifdef __ANDROID__
+#ifdef WF_VR
 	if( R_VR_Active() && ( fd->rdflags & RDF_VR ) && !( fd->rdflags & RDF_NOWORLDMODEL ) ) {
 		// pas de post-traitement ni de particules douces : tout va directement dans les yeux
 		R_VR_RenderWorld();

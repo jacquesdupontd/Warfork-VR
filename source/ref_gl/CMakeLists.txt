@@ -32,6 +32,9 @@ file(GLOB STB_HEADERS
 if (ANDROID)
 	set(REF_GL_PLATFORM_SOURCES ../egl/egl_glw.c ../egl/egl_qgl.c)
 	set(REF_GL_PLATFORM_LIBRARIES android log EGL GLESv3 dl)
+elseif (WF_VR_HOST)
+	set(REF_GL_PLATFORM_SOURCES ../egl/egl_glw.c ../egl/egl_qgl.c) # ANGLE chargé par dlopen
+	set(REF_GL_PLATFORM_LIBRARIES "")
 elseif (USE_SDL2)
 	file(GLOB REF_GL_PLATFORM_SOURCES
 		"../sdl/sdl_glw.c"

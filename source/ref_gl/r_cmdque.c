@@ -836,7 +836,7 @@ static unsigned R_HandleShutdownReliableCmd( const void *pcmd )
 
 	RB_Shutdown();
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 	R_VR_Shutdown();
 #endif
 

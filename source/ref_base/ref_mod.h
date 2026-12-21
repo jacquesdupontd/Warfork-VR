@@ -6,7 +6,7 @@
 #include "../cgame/ref.h"
 #include "../gameshared/q_arch.h"
 #include "../qcommon/qfiles.h"
-#ifdef __ANDROID__
+#ifdef WF_VR
 #include "../vr/vr_shared.h"
 #endif
 
@@ -86,7 +86,7 @@ DECLARE_TYPEDEF_METHOD( int, R_SkeletalGetNumBones, const model_t *mod, int *num
 DECLARE_TYPEDEF_METHOD( int, R_SkeletalGetBoneInfo, const model_t *mod, int bone, char *name, size_t name_size, int *flags );
 DECLARE_TYPEDEF_METHOD( void, R_SkeletalGetBonePose, const model_t *mod, int bone, int frame, bonepose_t *bonepose );
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 // r_vr.c
 DECLARE_TYPEDEF_METHOD( void, RF_VR_GetEGL, void **display, void **config, void **context );
 DECLARE_TYPEDEF_METHOD( void, RF_VR_SetTargets, const vr_targets_t *t );
@@ -153,7 +153,7 @@ struct ref_import_s {
 	R_SkeletalGetBonePoseFn R_SkeletalGetBonePose;
 	R_GetClippedFragmentsFn R_GetClippedFragments;
   R_RegisterRawAlphaMaskFn R_RegisterRawAlphaMask;
-#ifdef __ANDROID__
+#ifdef WF_VR
 	RF_VR_GetEGLFn RF_VR_GetEGL;
 	RF_VR_SetTargetsFn RF_VR_SetTargets;
 	RF_VR_WorldRenderedFn RF_VR_WorldRendered;
@@ -280,7 +280,7 @@ void R_SkeletalGetBonePose( const model_t *mod, int bone, int frame, bonepose_t 
 int R_GetClippedFragments(const vec3_t origin, float radius, vec3_t axis[3], int maxfverts, vec4_t *fverts, int maxfragments, fragment_t *fragments ) { return ref_import.R_GetClippedFragments(origin, radius, axis, maxfverts, fverts, maxfragments, fragments ); }
 shader_t* R_RegisterRawAlphaMask( const char *name, int width, int height, uint8_t *data ) { return ref_import.R_RegisterRawAlphaMask(name, width, height, data);  }
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 void RF_VR_GetEGL( void **display, void **config, void **context ) { ref_import.RF_VR_GetEGL( display, config, context ); }
 void RF_VR_SetTargets( const vr_targets_t *t ) { ref_import.RF_VR_SetTargets( t ); }
 bool RF_VR_WorldRendered( void ) { return ref_import.RF_VR_WorldRendered(); }

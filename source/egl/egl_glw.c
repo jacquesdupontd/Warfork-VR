@@ -109,19 +109,43 @@ static EGLSurface GLimp_EGL_CreatePbufferSurface( void ) {
 }
 
 static EGLContext GLimp_EGL_CreateContext( EGLContext share ) {
-	const int contextAttribs[] = {
-		EGL_CONTEXT_MAJOR_VERSION_KHR, 3,
-		EGL_CONTEXT_MINOR_VERSION_KHR, 2,
-		EGL_NONE
-	};
-	return qeglCreateContext( glw_state.display, glw_state.config, share, contextAttribs );
+#ifdef __ANDROID__
+	static const int minors[] = { 2 };
+#else
+	static const int minors[] = { 2, 1, 0 }; // ANGLE sur Metal s'arrête à ES 3.0
+#endif
+	EGLContext ctx = EGL_NO_CONTEXT;
+	int i;
+
+	for( i = 0; i < (int)( sizeof( minors ) / sizeof( minors[0] ) ) && ctx == EGL_NO_CONTEXT; i++ ) {
+		const int contextAttribs[] = {
+			EGL_CONTEXT_MAJOR_VERSION_KHR, 3,
+			EGL_CONTEXT_MINOR_VERSION_KHR, minors[i],
+			EGL_NONE
+		};
+		ctx = qeglCreateContext( glw_state.display, glw_state.config, share, contextAttribs );
+	}
+	return ctx;
+}
+
+static EGLDisplay GLimp_EGL_GetDisplay( void ) {
+#ifdef __ANDROID__
+	return qeglGetDisplay( EGL_DEFAULT_DISPLAY );
+#else
+	// hôte Mac : ANGLE sur Metal, demandé explicitement
+	typedef EGLDisplay ( *getPlatformDisplay_t )( EGLenum platform, void *native, const EGLint *attribs );
+	const EGLint attribs[] = { 0x3203 /* EGL_PLATFORM_ANGLE_TYPE_ANGLE */, 0x3489 /* METAL */, EGL_NONE };
+	getPlatformDisplay_t get = (getPlatformDisplay_t)qeglGetProcAddress( "eglGetPlatformDisplayEXT" );
+
+	return get ? get( 0x3202 /* EGL_PLATFORM_ANGLE_ANGLE */, EGL_DEFAULT_DISPLAY, attribs ) : EGL_NO_DISPLAY;
+#endif
 }
 
 /*
 ** GLimp_InitGL
 */
 static bool GLimp_InitGL( void ) {
-	glw_state.display = qeglGetDisplay( EGL_DEFAULT_DISPLAY );
+	glw_state.display = GLimp_EGL_GetDisplay();
 	if( glw_state.display == EGL_NO_DISPLAY ) {
 		ri.Com_Printf( "GLimp_InitGL() - eglGetDisplay failed\n" );
 		return false;
@@ -143,7 +167,7 @@ static bool GLimp_InitGL( void ) {
 
 	glw_state.context = GLimp_EGL_CreateContext( EGL_NO_CONTEXT );
 	if( glw_state.context == EGL_NO_CONTEXT ) {
-		ri.Com_Printf( "GLimp_InitGL() - eglCreateContext ES 3.2 failed (0x%x)\n", qeglGetError() );
+		ri.Com_Printf( "GLimp_InitGL() - eglCreateContext ES 3 failed (0x%x)\n", qeglGetError() );
 		return false;
 	}
 

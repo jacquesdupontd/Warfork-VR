@@ -18,7 +18,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
-#ifndef __ANDROID__
+#ifndef WF_VR
 #error You should not be including this file on this platform
 #endif
 

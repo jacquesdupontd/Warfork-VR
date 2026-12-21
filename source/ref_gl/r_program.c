@@ -151,7 +151,7 @@ static glsl_program_t *r_glslprograms_hash[GLSL_PROGRAM_TYPE_MAXTYPE][GLSL_PROGR
 static int r_glslbincache_storemode;
 
 static void RP_GetUniformLocations( glsl_program_t *program );
-static void RP_BindAttrbibutesLocations( glsl_program_t *program );
+static void RP_BindAttrbibutesLocations( glsl_program_t *program, r_glslfeat_t features );
 
 static void *RP_GetProgramBinary( int elem, int *format, unsigned *length );
 static int RP_RegisterProgramBinary( int type, const char *name, const char *deformsKey, 
@@ -1837,7 +1837,7 @@ static int RP_RegisterProgramBinary( int type, const char *name, const char *def
 	// compile
 	//
 
-	RP_BindAttrbibutesLocations( program );
+	RP_BindAttrbibutesLocations( program, features );
 
 	// vertex shader
 	shaderStrings[shaderTypeIdx] = "#define VERTEX_SHADER\n";
@@ -2698,16 +2698,18 @@ static void RP_GetUniformLocations( glsl_program_t *program )
 /*
 * RP_BindAttrbibutesLocations
 */
-static void RP_BindAttrbibutesLocations( glsl_program_t *program )
+static void RP_BindAttrbibutesLocations( glsl_program_t *program, r_glslfeat_t features )
 {
 	qglBindAttribLocationARB( program->object, VATTRIB_POSITION, "a_Position" ); 
-	qglBindAttribLocationARB( program->object, VATTRIB_SVECTOR, "a_SVector" ); 
+	// GLSL ES 3.00 interdit deux attributs sur le même emplacement : la tangente et l'axe des sprites
+	// (AUTOSPRITE2) partagent le flux VATTRIB_SVECTOR, seul celui que le programme utilise y est lié
+	qglBindAttribLocationARB( program->object, VATTRIB_SVECTOR,
+		( features & GLSL_SHADER_COMMON_AUTOSPRITE2 ) ? "a_SpriteRightUpAxis" : "a_SVector" );
 	qglBindAttribLocationARB( program->object, VATTRIB_NORMAL, "a_Normal" ); 
 	qglBindAttribLocationARB( program->object, VATTRIB_COLOR0, "a_Color" );
 	qglBindAttribLocationARB( program->object, VATTRIB_TEXCOORDS, "a_TexCoord" );
 
 	qglBindAttribLocationARB( program->object, VATTRIB_SPRITEPOINT, "a_SpritePoint" );
-	qglBindAttribLocationARB( program->object, VATTRIB_SVECTOR, "a_SpriteRightUpAxis" );
 
 	qglBindAttribLocationARB( program->object, VATTRIB_BONESINDICES, "a_BonesIndices" );
 	qglBindAttribLocationARB( program->object, VATTRIB_BONESWEIGHTS, "a_BonesWeights" );

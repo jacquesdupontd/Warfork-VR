@@ -1,7 +1,7 @@
 /*
  * Warfork VR - manettes Touch : actions OpenXR, touches du moteur, rotation, curseur des menus.
  */
-#ifdef __ANDROID__
+#ifdef WF_VR
 
 #include "vr_local.h"
 
@@ -14,7 +14,7 @@ enum {
 /* actions OpenXR */
 enum {
 	A_AIM, A_GRIPPOSE, A_HAPTIC, A_LSTICK, A_RSTICK, A_LTRIGGER, A_RTRIGGER, A_LGRIP, A_RGRIP,
-	A_A, A_B, A_X, A_Y, A_MENU, A_LCLICK, A_RCLICK, A_COUNT
+	A_A, A_B, A_X, A_Y, A_MENU, A_LCLICK, A_RCLICK, A_LEFTAIM, A_COUNT
 };
 
 static const struct {
@@ -38,22 +38,23 @@ static const struct {
 	{ "menu", XR_ACTION_TYPE_BOOLEAN_INPUT, "/user/hand/left/input/menu/click" },
 	{ "left_stick_click", XR_ACTION_TYPE_BOOLEAN_INPUT, "/user/hand/left/input/thumbstick/click" },
 	{ "right_stick_click", XR_ACTION_TYPE_BOOLEAN_INPUT, "/user/hand/right/input/thumbstick/click" },
+	{ "left_aim_pose", XR_ACTION_TYPE_POSE_INPUT, "/user/hand/left/input/aim/pose" },
 };
 
 static struct {
 	XrActionSet set;
 	XrAction action[A_COUNT];
-	XrSpace aimSpace, gripSpace;
+	XrSpace aimSpace, gripSpace, leftSpace;
 	XrSession session;
 
-	XrPosef aim, grip;
-	bool aimValid, gripValid;
+	XrPosef aim, grip, left;
+	bool aimValid, gripValid, leftValid;
 	XrVector2f lstick, rstick;
 	bool down[B_COUNT];     /* état physique courant */
 	bool prev[B_COUNT];     /* état déjà traité par VR_Commands */
 	int held[B_COUNT];      /* touche moteur enfoncée par ce bouton */
 	bool snapArmed;
-} in = { .aim = { { 0, 0, 0, 1 }, { 0, 0, 0 } }, .grip = { { 0, 0, 0, 1 }, { 0, 0, 0 } }, .snapArmed = true };
+} in = { .aim = { { 0, 0, 0, 1 }, { 0, 0, 0 } }, .grip = { { 0, 0, 0, 1 }, { 0, 0, 0 } }, .left = { { 0, 0, 0, 1 }, { 0, 0, 0 } }, .snapArmed = true };
 
 static cvar_t *vr_turnspeed, *vr_snapturn, *vr_haptics;
 
@@ -102,6 +103,8 @@ bool VR_InputAttach( XrInstance instance, XrSession session )
 	VR_Check( xrCreateActionSpace( session, &space, &in.aimSpace ), "espace aim" );
 	space.action = in.action[A_GRIPPOSE];
 	VR_Check( xrCreateActionSpace( session, &space, &in.gripSpace ), "espace grip" );
+	space.action = in.action[A_LEFTAIM];
+	VR_Check( xrCreateActionSpace( session, &space, &in.leftSpace ), "espace main gauche" );
 	in.session = session;
 	return true;
 }
@@ -110,7 +113,7 @@ void VR_InputDetach( void )
 {
 	/* les espaces sont détruits avec la session */
 	in.session = XR_NULL_HANDLE;
-	in.aimSpace = in.gripSpace = XR_NULL_HANDLE;
+	in.aimSpace = in.gripSpace = in.leftSpace = XR_NULL_HANDLE;
 	VR_InputClear();
 }
 
@@ -126,7 +129,7 @@ void VR_InputClear( void )
 	memset( in.down, 0, sizeof( in.down ) );
 	memset( &in.lstick, 0, sizeof( in.lstick ) );
 	memset( &in.rstick, 0, sizeof( in.rstick ) );
-	in.aimValid = in.gripValid = false;
+	in.aimValid = in.gripValid = in.leftValid = false;
 }
 
 static float VR_Float( int a )
@@ -192,6 +195,7 @@ void VR_InputSync( XrSession session, XrSpace space, XrTime time )
 
 	VR_LocatePose( in.aimSpace, space, time, &in.aim, &in.aimValid );
 	VR_LocatePose( in.gripSpace, space, time, &in.grip, &in.gripValid );
+	VR_LocatePose( in.leftSpace, space, time, &in.left, &in.leftValid );
 	in.lstick = VR_Stick( A_LSTICK );
 	in.rstick = VR_Stick( A_RSTICK );
 
@@ -219,12 +223,14 @@ void VR_InputSync( XrSession session, XrSpace space, XrTime time )
 	in.down[B_STICKDOWN] = in.down[B_STICKDOWN] ? in.rstick.y < -0.35f : ( in.rstick.y < -0.75f && -in.rstick.y > v );
 }
 
-void VR_InputPoses( XrPosef *aim, bool *aimValid, XrPosef *grip, bool *gripValid )
+void VR_InputPoses( XrPosef *aim, bool *aimValid, XrPosef *grip, bool *gripValid, XrPosef *left, bool *leftValid )
 {
 	*aim = in.aim;
 	*aimValid = in.aimValid;
 	*grip = in.grip;
 	*gripValid = in.gripValid;
+	*left = in.left;
+	*leftValid = in.leftValid;
 }
 
 static void VR_Haptic( float amplitude, int msec )
@@ -250,22 +256,22 @@ static void VR_FirstRun( void )
 		return;
 	done = true;
 	vr_turnspeed = Cvar_Get( "vr_turnspeed", "200", CVAR_ARCHIVE );
-	vr_snapturn = Cvar_Get( "vr_snapturn", "0", CVAR_ARCHIVE );
+	/* snap de 45 deg par défaut, 0 = rotation continue (vr_turnspeed) */
+	vr_snapturn = Cvar_Get( "vr_snapturn", "45", CVAR_ARCHIVE );
 	vr_haptics = Cvar_Get( "vr_haptics", "1", CVAR_ARCHIVE );
 	version = Cvar_Get( "vr_binds", "0", CVAR_ARCHIVE );
-	if( version->integer >= 1 )
+	if( version->integer >= 2 )
 		return;
 
 	/* default.cfg pose une disposition manette de salon (zoom sur un grip...) : on la remplace */
 	Cbuf_ExecuteText( EXEC_APPEND,
 		"bind RTRIGGER \"+attack\"\n"
-		"bind LTRIGGER \"+moveup\"\n"
-		"bind LSHOULDER \"+special\"\n"
+		"bind LTRIGGER \"+special\"\n"
+		"bind LSHOULDER \"+moveup\"\n"
 		"bind RSHOULDER \"weaplast\"\n"
 		"bind A_BUTTON \"+moveup\"\n"
 		"bind B_BUTTON \"+movedown\"\n"
 		"bind X_BUTTON \"+scores\"\n"
-		"bind RSTICK \"+special\"\n"
 		"bind DPAD_UP \"weapnext\"\n"
 		"bind DPAD_DOWN \"weapprev\"\n"
 		/* stick gauche : course dès mi-course */
@@ -274,7 +280,7 @@ static void VR_FirstRun( void )
 		"set cg_gamepad_strafeThres \"0.15\"\n"
 		"set cg_gamepad_strafeRunThres \"0.6\"\n"
 		"set cg_gamepad_swapSticks \"0\"\n" );
-	Cvar_ForceSet( "vr_binds", "1" );
+	Cvar_ForceSet( "vr_binds", "2" );
 }
 
 static int VR_KeyFor( int button, bool menu )
@@ -289,7 +295,6 @@ static int VR_KeyFor( int button, bool menu )
 	case B_X: return K_X_BUTTON;
 	case B_Y: return K_ESCAPE;
 	case B_MENU: return K_ESCAPE;
-	case B_RCLICK: return K_RSTICK;
 	case B_STICKUP: return menu ? K_MWHEELUP : K_DPAD_UP;
 	case B_STICKDOWN: return menu ? K_MWHEELDOWN : K_DPAD_DOWN;
 	}
@@ -327,6 +332,11 @@ void VR_Commands( void )
 				VR_Recenter();
 			continue;
 		}
+		if( i == B_RCLICK ) { /* demi-tour instantané */
+			if( down && cls.key_dest == key_game )
+				cl.viewangles[YAW] = anglemod( cl.viewangles[YAW] + 180 );
+			continue;
+		}
 
 		if( !down ) {
 			key = in.held[i];
@@ -343,6 +353,8 @@ void VR_Commands( void )
 
 		menu = ( cls.key_dest == key_menu );
 		key = VR_KeyFor( i, menu );
+		if( Cvar_Value( "vr_debug" ) )
+			Com_Printf( "vrdebug bouton %d touche %d destination %d\n", i, key, cls.key_dest );
 		if( !key )
 			continue;
 		if( key == K_ESCAPE || key == K_MWHEELUP || key == K_MWHEELDOWN ) {
@@ -403,4 +415,4 @@ bool VR_GetThumbsticks( float sticks[4] )
 	return true;
 }
 
-#endif // __ANDROID__
+#endif // WF_VR

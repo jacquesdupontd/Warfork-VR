@@ -7,13 +7,21 @@
 #include <math.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef __ANDROID__
 #include <jni.h>
+#endif
 #include <EGL/egl.h>
+#ifdef __ANDROID__
 #include <android/log.h>
 #include <android_native_app_glue.h>
-
 #ifndef XR_USE_PLATFORM_ANDROID
 #define XR_USE_PLATFORM_ANDROID
+#endif
+#else // hôte de test Mac (HeadlessXR)
+#include <dlfcn.h>
+#ifndef XR_USE_PLATFORM_EGL
+#define XR_USE_PLATFORM_EGL
+#endif
 #endif
 #ifndef XR_USE_GRAPHICS_API_OPENGL_ES
 #define XR_USE_GRAPHICS_API_OPENGL_ES
@@ -23,8 +31,13 @@
 
 #include "../client.h"
 
+#ifdef __ANDROID__
 #define VRLOG( ... ) __android_log_print( ANDROID_LOG_INFO, "WarforkVR", __VA_ARGS__ )
 #define VRERR( ... ) __android_log_print( ANDROID_LOG_ERROR, "WarforkVR", __VA_ARGS__ )
+#else
+#define VRLOG( ... ) ( fprintf( stderr, "WarforkVR: " __VA_ARGS__ ), fputc( '\n', stderr ) )
+#define VRERR( ... ) ( fprintf( stderr, "WarforkVR ERREUR: " __VA_ARGS__ ), fputc( '\n', stderr ) )
+#endif
 
 #define VR_PI 3.14159265358979f
 
@@ -73,7 +86,7 @@ bool VR_InputAttach( XrInstance instance, XrSession session );
 void VR_InputDetach( void );
 void VR_InputSync( XrSession session, XrSpace space, XrTime time );
 void VR_InputClear( void );
-void VR_InputPoses( XrPosef *aim, bool *aimValid, XrPosef *grip, bool *gripValid );
+void VR_InputPoses( XrPosef *aim, bool *aimValid, XrPosef *grip, bool *gripValid, XrPosef *left, bool *leftValid );
 void VR_InputShutdown( void );
 
 #endif

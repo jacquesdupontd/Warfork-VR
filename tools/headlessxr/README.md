@@ -1,7 +1,9 @@
 # Port0r HeadlessXR avec OpenGL ES (test de Warfork VR sur le Mac, sans casque)
 
 `port0r-headlessxr-gles.patch` s'applique sur `casque-virtuel-public` (commit e0edc7c, MIT). Il ajoute
-`XR_KHR_opengl_es_enable` (ES 3.0 à 3.2) et `XR_MNDX_egl_enable`. Copie déjà patchée :
+`XR_KHR_opengl_es_enable` (ES 3.0 à 3.2) et `XR_MNDX_egl_enable`. Il corrige aussi un bug présent dans
+l'original public : `c.size() > 13` au lieu de `>= 13` dans `ReadSource`, qui laissait les clics A, B, X et Y
+toujours relâchés (`input/a/click` fait exactement 13 caractères). Copie déjà patchée :
 `/Volumes/SSD-Agents/agents.noindex/warfork-vr/headlessxr`.
 
 ## Construire

@@ -9,7 +9,7 @@
 
 #include "r_local.h"
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 
 #include "../egl/egl_glw.h"
 #include "../vr/vr_shared.h"
@@ -217,4 +217,4 @@ bool RF_VR_WorldRendered( void ) {
 	return vr.worldRendered;
 }
 
-#endif // __ANDROID__
+#endif // WF_VR

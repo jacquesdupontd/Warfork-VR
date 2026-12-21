@@ -111,7 +111,7 @@ if (${CMAKE_SYSTEM_NAME} MATCHES "Windows")
     set(BUNDLE_RESOURCES "")
 endif()
 
-if (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
+if (${CMAKE_SYSTEM_NAME} MATCHES "Darwin" AND NOT WF_VR_HOST)
 	set(CLIENT_PLATFORM_HEADERS "")
 	
     file(GLOB CLIENT_PLATFORM_SOURCES
@@ -213,6 +213,32 @@ if (${CMAKE_SYSTEM_NAME} MATCHES "Linux")
     set(BUNDLE_RESOURCES "")
 endif()
 
+if (WF_VR_HOST)
+    set(CLIENT_PLATFORM_HEADERS "")
+    file(GLOB CLIENT_PLATFORM_SOURCES
+        "../host/host_sys.c"
+        "../unix/unix_fs.c"
+        "../unix/unix_lib.c"
+        "../unix/unix_net.c"
+        "../unix/unix_time.c"
+        "../unix/unix_threads.c"
+        "../unix/unix_console.c"
+        "../unix/unix_client.c"
+        "../null/sys_vfs_null.c"
+        "../android/android_input.c"
+        "../android/android_win.c"
+        "vr/*.c"
+        "vr/*.cpp"
+        "${DISCORD_INCLUDE_DIR}/connection_unix.cpp"
+        "${DISCORD_INCLUDE_DIR}/discord_register_linux.cpp"
+    )
+    add_library(openxr_loader SHARED IMPORTED)
+    set_target_properties(openxr_loader PROPERTIES IMPORTED_LOCATION ${WF_HOST_XR_LOADER})
+    set(CLIENT_PLATFORM_LIBRARIES openxr_loader dl z m pthread)
+    set(CLIENT_BINARY_TYPE "")
+    set(BUNDLE_RESOURCES "")
+endif()
+
 if (ANDROID)
     set(CLIENT_PLATFORM_HEADERS "")
 
@@ -266,6 +292,9 @@ if (ANDROID)
     target_compile_definitions(${QFUSION_CLIENT_NAME} PRIVATE XR_USE_PLATFORM_ANDROID XR_USE_GRAPHICS_API_OPENGL_ES)
 else()
     add_executable(${QFUSION_CLIENT_NAME} ${CLIENT_BINARY_TYPE} ${CLIENT_HEADERS} ${CLIENT_PLATFORM_HEADERS} ${CLIENT_COMMON_SOURCES} ${CLIENT_PLATFORM_SOURCES} ${BUNDLE_RESOURCES} )
+    if (WF_VR_HOST)
+        target_compile_definitions(${QFUSION_CLIENT_NAME} PRIVATE XR_USE_PLATFORM_EGL XR_USE_GRAPHICS_API_OPENGL_ES)
+    endif()
 endif()
 add_dependencies(${QFUSION_CLIENT_NAME} angelwrap cgame cin ftlib game ref_gl snd_openal ui)
 set(STEAMSHIMPARENT_LIBRARY steamshim_parent)
@@ -275,7 +304,7 @@ file(WRITE ${CMAKE_BINARY_DIR}/warfork-qfusion/commit.txt ${GIT_COMMIT_HASH})
 
 file(WRITE ${CMAKE_BINARY_DIR}/warfork-qfusion/steam_appid.txt ${QFUSION_GAME_STEAMAPPID})
 
-if (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
+if (${CMAKE_SYSTEM_NAME} MATCHES "Darwin" AND NOT WF_VR_HOST)
     set_target_properties(${QFUSION_CLIENT_NAME} PROPERTIES MACOSX_BUNDLE_INFO_PLIST ${QFUSION_MAC_INFO_PLIST})
     set_target_properties(${QFUSION_CLIENT_NAME} PROPERTIES XCODE_ATTRIBUTE_LD_RUNPATH_SEARCH_PATHS "@executable_path/../Frameworks @executable_path/../Resources/base @executable_path/../Resources/libs")
     set_source_files_properties(${QFUSION_MAC_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)

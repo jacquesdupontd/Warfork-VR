@@ -29,6 +29,8 @@ typedef struct {
 	vr_pose_t grip;        /* manette droite, pose "grip" (la main) */
 	float turnYaw;         /* cap du corps = cl.viewangles[YAW] (stick droit), sans delta_angles */
 	float worldScale;      /* unités de jeu par mètre */
+	int leftValid;
+	vr_pose_t left;        /* manette gauche, pose "aim" (déplacement orienté main, vr_movedir 1) */
 } vr_state_t;
 
 /* Cibles de rendu d'une image, données par le client à ref_gl avant R_BeginFrame. */

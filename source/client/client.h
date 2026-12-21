@@ -32,7 +32,7 @@
 #include "keys.h"
 #include "console.h"
 
-#ifdef __ANDROID__
+#ifdef WF_VR
 #include "vr/vr_client.h"
 #endif
 
