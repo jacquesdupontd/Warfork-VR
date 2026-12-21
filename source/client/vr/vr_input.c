@@ -54,9 +54,13 @@ static struct {
 	bool prev[B_COUNT];     /* état déjà traité par VR_Commands */
 	int held[B_COUNT];      /* touche moteur enfoncée par ce bouton */
 	bool snapArmed;
+	bool gripUsed;          /* grip droit : a servi à tourner, ce n'était pas une tape */
+	unsigned int gripTime;
 } in = { .aim = { { 0, 0, 0, 1 }, { 0, 0, 0 } }, .grip = { { 0, 0, 0, 1 }, { 0, 0, 0 } }, .left = { { 0, 0, 0, 1 }, { 0, 0, 0 } }, .snapArmed = true };
 
 static cvar_t *vr_turnspeed, *vr_snapturn, *vr_haptics;
+
+#define VR_GRIP_TAP_MS	350
 
 bool VR_InputInit( XrInstance instance )
 {
@@ -256,7 +260,7 @@ static void VR_FirstRun( void )
 		return;
 	done = true;
 	vr_turnspeed = Cvar_Get( "vr_turnspeed", "200", CVAR_ARCHIVE );
-	/* snap de 45 deg par défaut, 0 = rotation continue (vr_turnspeed) */
+	/* snap de 45 deg par défaut, 0 = rotation continue (vr_turnspeed) ; grip droit tenu : continue aussi */
 	vr_snapturn = Cvar_Get( "vr_snapturn", "45", CVAR_ARCHIVE );
 	vr_haptics = Cvar_Get( "vr_haptics", "1", CVAR_ARCHIVE );
 	version = Cvar_Get( "vr_binds", "0", CVAR_ARCHIVE );
@@ -338,6 +342,20 @@ void VR_Commands( void )
 			continue;
 		}
 
+		/* grip droit en jeu : tenu, le stick droit tourne en continu ; tapé sans toucher au stick, arme précédente */
+		if( i == B_RGRIP && !in.held[i] && cls.key_dest == key_game ) {
+			if( down ) {
+				in.gripTime = time;
+				in.gripUsed = false;
+			} else if( !in.gripUsed && time - in.gripTime < VR_GRIP_TAP_MS ) {
+				if( Cvar_Value( "vr_debug" ) )
+					Com_Printf( "vrdebug grip droit tapé : arme précédente\n" );
+				Key_Event( K_RSHOULDER, true, time );
+				Key_Event( K_RSHOULDER, false, time );
+			}
+			continue;
+		}
+
 		if( !down ) {
 			key = in.held[i];
 			in.held[i] = 0;
@@ -384,18 +402,26 @@ void VR_ApplyTurn( float *viewangles, float frametime )
 	if( cls.key_dest != key_game )
 		return;
 
-	if( vr_snapturn->value > 0 ) {
+	const bool grip = in.down[B_RGRIP];
+	if( grip && ( ax > 0.2f || fabsf( y ) > 0.5f ) )
+		in.gripUsed = true;
+
+	if( vr_snapturn->value > 0 && !grip ) {
 		if( ax < 0.4f )
 			in.snapArmed = true;
 		else if( in.snapArmed && ax > 0.7f && ax > fabsf( y ) ) {
 			in.snapArmed = false;
 			viewangles[YAW] -= x > 0 ? vr_snapturn->value : -vr_snapturn->value;
 		}
-	} else if( ax > 0.2f && !in.down[B_STICKUP] && !in.down[B_STICKDOWN] ) {
-		float amount = ( ax - 0.2f ) / 0.75f;
-		if( amount > 1 )
-			amount = 1;
-		viewangles[YAW] -= ( x > 0 ? amount : -amount ) * vr_turnspeed->value * frametime;
+	} else {
+		/* au relâchement du grip, le stick doit revenir au centre avant un nouveau cran */
+		in.snapArmed = false;
+		if( ax > 0.2f && !in.down[B_STICKUP] && !in.down[B_STICKDOWN] ) {
+			float amount = ( ax - 0.2f ) / 0.75f;
+			if( amount > 1 )
+				amount = 1;
+			viewangles[YAW] -= ( x > 0 ? amount : -amount ) * vr_turnspeed->value * frametime;
+		}
 	}
 	viewangles[YAW] = anglemod( viewangles[YAW] );
 }

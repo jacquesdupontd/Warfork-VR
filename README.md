@@ -27,6 +27,7 @@ En partie, **Y → Ready!** lance le match (avant, c'est l'échauffement, on peu
 | --- | --- | --- |
 | Stick gauche | se déplacer (suit la tête) | |
 | Stick droit | gauche/droite : rotation par crans de 45° ; haut/bas : changer d'arme | haut/bas : défiler |
+| Grip droit tenu + stick droit | rotation fluide (plus le stick est poussé, plus vite) | |
 | Clic stick droit | demi-tour | |
 | Clic stick gauche | recentrer | recentrer |
 | Main droite | viser | pointer |
@@ -35,7 +36,7 @@ En partie, **Y → Ready!** lance le match (avant, c'est l'échauffement, on peu
 | A, ou grip gauche | sauter | |
 | B | s'accroupir | retour |
 | X | scores | |
-| Grip droit | arme précédente | |
+| Grip droit, tape brève | arme précédente | |
 | Y ou menu | menu du jeu | retour |
 
 ## Réglages
