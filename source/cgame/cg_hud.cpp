@@ -4959,7 +4959,11 @@ static void CG_LoadStatusBarFile( char *path )
 void CG_LoadStatusBar( void )
 {
 	cvar_t *hud = ISREALSPECTATOR() ? cg_specHUD : cg_clientHUD;
+#ifdef __ANDROID__
+	const char *default_hud = "default";	// casque : pas de boutons tactiles
+#else
 	const char *default_hud = ( ( trap_IN_SupportedDevices() & IN_DEVICE_TOUCHSCREEN ) ? "default_touch" : "default" );
+#endif
 	size_t filename_size;
 	char *filename;
 

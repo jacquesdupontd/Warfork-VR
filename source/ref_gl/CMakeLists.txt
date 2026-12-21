@@ -29,7 +29,10 @@ file(GLOB STB_HEADERS
     "${STB_INCLUDE_DIR}/stb_image_write.h"
 )
 
-if (USE_SDL2)
+if (ANDROID)
+	set(REF_GL_PLATFORM_SOURCES ../egl/egl_glw.c ../egl/egl_qgl.c)
+	set(REF_GL_PLATFORM_LIBRARIES android log EGL GLESv3 dl)
+elseif (USE_SDL2)
 	file(GLOB REF_GL_PLATFORM_SOURCES
 		"../sdl/sdl_glw.c"
 		"../sdl/sdl_glw_icon.c"

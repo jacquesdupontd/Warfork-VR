@@ -836,6 +836,10 @@ static unsigned R_HandleShutdownReliableCmd( const void *pcmd )
 
 	RB_Shutdown();
 
+#ifdef __ANDROID__
+	R_VR_Shutdown();
+#endif
+
 	RFB_Shutdown();
 
 	return sizeof( *cmd );

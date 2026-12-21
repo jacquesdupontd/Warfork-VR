@@ -213,7 +213,60 @@ if (${CMAKE_SYSTEM_NAME} MATCHES "Linux")
     set(BUNDLE_RESOURCES "")
 endif()
 
-add_executable(${QFUSION_CLIENT_NAME} ${CLIENT_BINARY_TYPE} ${CLIENT_HEADERS} ${CLIENT_PLATFORM_HEADERS} ${CLIENT_COMMON_SOURCES} ${CLIENT_PLATFORM_SOURCES} ${BUNDLE_RESOURCES} )
+if (ANDROID)
+    set(CLIENT_PLATFORM_HEADERS "")
+
+    # cl_vid.c inclut "../../icons/warfork256x256.xpm" (APP_XPM_ICON), absent de l'import et
+    # sans usage dans le casque : icône d'un pixel générée dans le dossier de build
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/xpm/icons/warfork256x256.xpm
+        "static char *app256x256_xpm[] = { \"1 1 1 1\", \"a c #000000\", \"a\" };\n")
+    file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/xpm/a/b)
+    include_directories(${CMAKE_CURRENT_BINARY_DIR}/xpm/a/b)
+
+    file(GLOB CLIENT_PLATFORM_SOURCES
+        "../unix/unix_fs.c"
+        "../unix/unix_net.c"
+        "../unix/unix_threads.c"
+        "../null/sys_vfs_null.c"
+
+        "../android/android_sys.c"
+        "../android/android_lib.c"
+        "../android/android_time.c"
+        "../android/android_console.c"
+        "../android/android_client.c"
+        "../android/android_clipboard.c"
+        "../android/android_input.c"
+        "../android/android_vid.c"
+        "../android/android_win.c"
+
+        "vr/*.c"
+        "vr/*.cpp"
+
+        "${DISCORD_INCLUDE_DIR}/connection_unix.cpp"
+        "${DISCORD_INCLUDE_DIR}/discord_register_linux.cpp"
+    )
+
+    add_library(native_app_glue STATIC ${ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c)
+    target_include_directories(native_app_glue PUBLIC ${ANDROID_NDK}/sources/android/native_app_glue)
+    target_link_libraries(native_app_glue PUBLIC android log)
+
+    add_library(openxr_loader SHARED IMPORTED)
+    set_target_properties(openxr_loader PROPERTIES
+        IMPORTED_LOCATION ${WF_DEPS_DIR}/openxr/lib/${ANDROID_ABI}/libopenxr_loader.so
+        INTERFACE_INCLUDE_DIRECTORIES ${WF_DEPS_DIR}/openxr/include)
+
+    set(CLIENT_PLATFORM_LIBRARIES native_app_glue openxr_loader android log EGL GLESv3 dl z m)
+    set(CLIENT_BINARY_TYPE "")
+    set(BUNDLE_RESOURCES "")
+
+    # client chargé par NativeActivity (android.app.lib_name = warfork)
+    add_library(${QFUSION_CLIENT_NAME} SHARED ${CLIENT_HEADERS} ${CLIENT_COMMON_SOURCES} ${CLIENT_PLATFORM_SOURCES})
+    set_target_properties(${QFUSION_CLIENT_NAME} PROPERTIES SUFFIX ".so")
+    target_link_options(${QFUSION_CLIENT_NAME} PRIVATE -u ANativeActivity_onCreate)
+    target_compile_definitions(${QFUSION_CLIENT_NAME} PRIVATE XR_USE_PLATFORM_ANDROID XR_USE_GRAPHICS_API_OPENGL_ES)
+else()
+    add_executable(${QFUSION_CLIENT_NAME} ${CLIENT_BINARY_TYPE} ${CLIENT_HEADERS} ${CLIENT_PLATFORM_HEADERS} ${CLIENT_COMMON_SOURCES} ${CLIENT_PLATFORM_SOURCES} ${BUNDLE_RESOURCES} )
+endif()
 add_dependencies(${QFUSION_CLIENT_NAME} angelwrap cgame cin ftlib game ref_gl snd_openal ui)
 set(STEAMSHIMPARENT_LIBRARY steamshim_parent)
 

@@ -477,6 +477,10 @@ void CG_DrawCrosshair( int x, int y, int align )
 	int rgbcolor;
 	int sx, sy, size;
 
+	// VR : le viseur est un point 3D (CG_VR_AddCrosshair)
+	if( CG_VR_Active() )
+		return;
+
 	if( cg_crosshair->modified )
 	{
 		if( cg_crosshair->integer > 26 || cg_crosshair->integer < 0 )
@@ -736,6 +740,10 @@ void CG_DrawPlayerNames( struct qfontface_s *font, vec4_t color )
 	trace_t trace;
 	int i;
 
+	// VR : les éléments projetés seraient mal alignés sur le quad du HUD
+	if( CG_VR_Active() )
+		return;
+
 	if( !cg_showPlayerNames->integer && !cg_showPointedPlayer->integer )
 		return;
 
@@ -875,7 +883,7 @@ void CG_DrawTeamMates( void )
 	int i;
 	int pic_size = 18 * cgs.vidHeight / 600;
 
-	if( !cg_showTeamMates->integer )
+	if( !cg_showTeamMates->integer || CG_VR_Active() )
 		return;
 
 	// don't draw when scoreboard is up
@@ -991,6 +999,9 @@ if( !cg_damageNumbersDistance->integer )
 }
 
 void CG_DrawDamageNumbers() {
+	if( CG_VR_Active() )
+		return;
+
 	for( const DamageNumber & dn : damage_numbers ) {
 		if( dn.damage == 0 )
 			continue;
@@ -1603,7 +1614,7 @@ static void CG_SCRDrawViewBlend( void )
 {
 	vec4_t colorblend;
 
-	if( !cg_showViewBlends->integer )
+	if( !cg_showViewBlends->integer || CG_VR_Active() )
 		return;
 
 	CG_CalcColorBlend( colorblend );

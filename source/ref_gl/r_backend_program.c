@@ -1153,7 +1153,8 @@ static void RB_RenderMeshGLSL_Distortion( const shaderpass_t *pass, r_glslfeat_t
 	// set shaderpass state (blending, depthwrite, etc)
 	RB_SetShaderpassState( pass->flags );
 
-	if( normalmap != rsh.blankBumpTexture )
+	// le shader calcule l'eyeDot à partir des coordonnées dudv : sans dudv il ne compile pas
+	if( normalmap != rsh.blankBumpTexture && ( programFeatures & GLSL_SHADER_DISTORTION_DUDV ) )
 	{
 		// eyeDot
 		programFeatures |= GLSL_SHADER_DISTORTION_EYEDOT;

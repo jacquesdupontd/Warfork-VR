@@ -1208,6 +1208,21 @@ void CG_DrawChat( cg_gamechat_t *chat, int x, int y, char *fontName, struct qfon
 				 int width, int height, int padding_x, int padding_y, vec4_t backColor, struct shader_s *backShader );
 
 //
+// cg_vr.cpp - Warfork VR (sans effet hors Android)
+//
+bool CG_VR_Active( void );
+void CG_VR_Init( void );
+void CG_VR_Frame( void );
+void CG_VR_ModifyCmd( usercmd_t *cmd, vec3_t viewangles );
+void CG_VR_SetupView( cg_viewdef_t *view );
+void CG_VR_SetupRefdef( refdef_t *rd );
+void CG_VR_PlaceViewWeapon( cg_viewweapon_t *viewweapon );
+void CG_VR_AddCrosshair( void );
+bool CG_VR_AutoJoin( void );
+void CG_VR_NewProjectile( centity_t *cent );
+void CG_VR_OffsetProjectile( const centity_t *cent, vec3_t origin );
+
+//
 // cg_input.cpp
 //
 extern cvar_t *cg_gamepad_moveThres;

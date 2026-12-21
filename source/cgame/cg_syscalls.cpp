@@ -76,6 +76,7 @@ extern "C" QF_DLL_EXPORT cgame_export_t *GetCGameAPI( cgame_import_t *import )
 
 	globals.GetBlocklistItem = CG_GetBlocklistItem;
 	globals.PlayVoice = CG_PlayVoice;
+	globals.VR_ModifyCmd = CG_VR_ModifyCmd; // cg_vr.cpp
 
 	return &globals;
 }

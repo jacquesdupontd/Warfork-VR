@@ -381,6 +381,7 @@ void R_DrawShadowmaps( void )
 	if( !R_PushRefInst() ) {
 		return;
 	}
+	rn.vrEye = false; // la vue depuis la lumière a sa propre projection
 
 	lodScale = rn.lod_dist_scale_for_fov;
 	VectorCopy( rn.lodOrigin, lodOrigin );

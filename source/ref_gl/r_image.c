@@ -832,6 +832,9 @@ static void R_TextureFormat( int flags, int samples, int *comp, int *format, int
 		{
 			*comp = *format = GL_DEPTH_STENCIL_EXT;
 			*type = GL_UNSIGNED_INT_24_8_EXT;
+#ifdef GL_ES_VERSION_3_0
+			*comp = GL_DEPTH24_STENCIL8; // ES 3 exige un format interne dimensionné
+#endif
 		}
 		else
 		{
@@ -839,6 +842,9 @@ static void R_TextureFormat( int flags, int samples, int *comp, int *format, int
 			if( glConfig.ext.depth24 )
 			{
 				*type = GL_UNSIGNED_INT;
+#ifdef GL_ES_VERSION_3_0
+				*comp = GL_DEPTH_COMPONENT24;
+#endif
 			}
 			else
 			{

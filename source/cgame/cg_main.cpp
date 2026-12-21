@@ -1236,6 +1236,7 @@ void CG_Init( const char *serverName, unsigned int playerNum,
 	CG_PModelsInit();
 
 	CG_ScreenInit();
+	CG_VR_Init();
 
 	CG_ClearLightStyles();
 

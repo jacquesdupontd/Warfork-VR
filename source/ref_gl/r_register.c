@@ -549,6 +549,7 @@ static bool R_RegisterGLExtensions( void )
 {
 	memset( &glConfig.ext, 0, sizeof( glextinfo_t ) );
 
+#ifndef GL_ES_VERSION_2_0
 	if( !R_TryLoadGLProcAddress( gl_ext_vertex_buffer_object_ARB_funcs ) ) {
 		R_RegisterFatalExt( "gl_ext_vertex_buffer_object_ARB_funcs " );
 	}
@@ -637,12 +638,44 @@ static bool R_RegisterGLExtensions( void )
 	}
 #endif
 #endif
+#else // GL_ES_VERSION_2_0
+	// ES 3.x : tout est dans le coeur, les pointeurs sont déjà résolus par QGL_Init
+	qglTexImage3DOES = qglTexImage3D;
+	qglTexSubImage3DOES = qglTexSubImage3D;
+
+	glConfig.ext.GLSL_core = 1;
+	glConfig.ext.GLSL130 = 1;
+	glConfig.ext.vertex_shader = 1;
+	glConfig.ext.draw_range_elements = 1;
+	glConfig.ext.framebuffer_blit = 1;
+	glConfig.ext.texture_compression = 1;
+	glConfig.ext.draw_instanced = 1;
+	glConfig.ext.instanced_arrays = 1;
+	glConfig.ext.get_program_binary = 1;
+	glConfig.ext.texture3D = 1;
+	glConfig.ext.texture_array = 1;
+	glConfig.ext.texture_filter_anisotropic = strstr( glConfig.extensionsString, "GL_EXT_texture_filter_anisotropic" ) != NULL;
+	glConfig.ext.gpu_shader5 = strstr( glConfig.extensionsString, "GL_EXT_gpu_shader5" ) != NULL;
+	glConfig.ext.texture_lod = 1;
+	glConfig.ext.packed_depth_stencil = 1;
+	glConfig.ext.ES3_compatibility = 1;
+	glConfig.ext.half_float_vertex = 1;
+	glConfig.ext.texture_edge_clamp = 1;
+	glConfig.ext.texture_cube_map = 1;
+	glConfig.ext.depth_texture = 1;
+	glConfig.ext.shadow = 1;
+	glConfig.ext.texture_non_power_of_two = 1;
+#endif // GL_ES_VERSION_2_0
 
 	{
 		char tmp[128];
 		int versionMajor = 0;
 		int versionMinor = 0;
+#ifdef GL_ES_VERSION_2_0
+		sscanf( glConfig.versionString, "OpenGL ES %d.%d", &versionMajor, &versionMinor );
+#else
 		sscanf( glConfig.versionString, "%d.%d", &versionMajor, &versionMinor );
+#endif
 		glConfig.version = versionMajor * 100 + versionMinor * 10;
 
 		glConfig.ext.depth24 = true;
@@ -659,6 +692,7 @@ static bool R_RegisterGLExtensions( void )
 		ri.Cvar_ForceSet( "gl_max_texture_size", va_r( tmp, sizeof( tmp ), "%i", glConfig.maxTextureSize ) );
 
 		/* GL_ARB_GLSL_core (meta extension) */
+#ifndef GL_ES_VERSION_2_0
 		if( !glConfig.ext.GLSL_core ) {
 			qglDeleteProgram = qglDeleteObjectARB;
 			qglDeleteShader = qglDeleteObjectARB;
@@ -673,6 +707,7 @@ static bool R_RegisterGLExtensions( void )
 			qglGetShaderInfoLog = qglGetInfoLogARB;
 			qglGetAttachedShaders = qglGetAttachedObjectsARB;
 		}
+#endif
 
 		/* GL_ARB_texture_cube_map */
 		glConfig.maxTextureCubemapSize = 0;
@@ -709,7 +744,11 @@ static bool R_RegisterGLExtensions( void )
 			glConfig.stencilBits = 0;
 
 		versionMajor = versionMinor = 0;
+#ifdef GL_ES_VERSION_2_0
+		sscanf( glConfig.shadingLanguageVersionString, "OpenGL ES GLSL ES %d.%d", &versionMajor, &versionMinor );
+#else
 		sscanf( glConfig.shadingLanguageVersionString, "%d.%d", &versionMajor, &versionMinor );
+#endif
 		glConfig.shadingLanguageVersion = versionMajor * 100 + versionMinor;
 		if( !glConfig.ext.GLSL130 ) {
 			glConfig.shadingLanguageVersion = 120;
@@ -947,10 +986,18 @@ static void R_Register( const char *screenshotsPrefix )
 	r_outlines_scale = ri.Cvar_Get( "r_outlines_scale", "1", CVAR_ARCHIVE );
 	r_outlines_cutoff = ri.Cvar_Get( "r_outlines_cutoff", "712", CVAR_ARCHIVE );
 
+#ifdef __ANDROID__
+	r_soft_particles = ri.Cvar_Get( "r_soft_particles", "0", CVAR_ARCHIVE ); // copie de profondeur trop chère sur tuile
+#else
 	r_soft_particles = ri.Cvar_Get( "r_soft_particles", "1", CVAR_ARCHIVE );
+#endif
 	r_soft_particles_scale = ri.Cvar_Get( "r_soft_particles_scale", "0.02", CVAR_ARCHIVE );
 
+#ifdef __ANDROID__
+	r_fxaa = ri.Cvar_Get( "r_fxaa", "0", CVAR_ARCHIVE ); // le MSAA des cibles VR le remplace
+#else
 	r_fxaa = ri.Cvar_Get( "r_fxaa", "1", CVAR_ARCHIVE );
+#endif
 
 	r_lodbias = ri.Cvar_Get( "r_lodbias", "0", CVAR_ARCHIVE );
 	r_lodscale = ri.Cvar_Get( "r_lodscale", "5.0", CVAR_ARCHIVE );
@@ -988,7 +1035,12 @@ static void R_Register( const char *screenshotsPrefix )
 
 	r_maxglslbones = ri.Cvar_Get( "r_maxglslbones", STR_TOSTR( MAX_GLSL_UNIFORM_BONES ), CVAR_LATCH_VIDEO );
 
+#ifdef __ANDROID__
+	// session OpenXR et contexte GL restent sur un seul fil
+	r_multithreading = ri.Cvar_Get( "r_multithreading", "0", CVAR_ARCHIVE|CVAR_LATCH_VIDEO );
+#else
 	r_multithreading = ri.Cvar_Get( "r_multithreading", "1", CVAR_ARCHIVE|CVAR_LATCH_VIDEO );
+#endif
 
 	gl_cull = ri.Cvar_Get( "gl_cull", "1", 0 );
 	gl_drawbuffer = ri.Cvar_Get( "gl_drawbuffer", "GL_BACK", 0 );
@@ -1181,7 +1233,11 @@ static rserr_t R_PostInit( void )
 
 	glConfig.versionHash = R_GLVersionHash( glConfig.vendorString, glConfig.rendererString,
 		glConfig.versionString );
+#ifdef __ANDROID__
+	glConfig.multithreading = false; // imposé : le client rend et soumet à OpenXR sur le même fil
+#else
 	glConfig.multithreading = r_multithreading->integer != 0 && !strstr( glConfig.vendorString, "nouveau" );
+#endif
 
 	memset( &rsh, 0, sizeof( rsh ) );
 	memset( &rf, 0, sizeof( rf ) );

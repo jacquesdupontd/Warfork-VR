@@ -139,8 +139,10 @@ static void CG_NewPacketEntityState( entity_state_t *state )
 	}
 	else if( state->linearMovement )
 	{
-		if( cent->serverFrame != cg.oldFrame.serverFrame || state->teleported || 
-			state->linearMovement != cent->current.linearMovement || state->linearMovementTimeStamp != cent->current.linearMovementTimeStamp )
+		const bool newProjectile = cent->serverFrame != cg.oldFrame.serverFrame || state->teleported ||
+			state->linearMovement != cent->current.linearMovement || state->linearMovementTimeStamp != cent->current.linearMovementTimeStamp;
+
+		if( newProjectile )
 			cent->prev = *state;
 		else
 			cent->prev = cent->current;
@@ -180,6 +182,12 @@ static void CG_NewPacketEntityState( entity_state_t *state )
 
 		VectorCopy( cent->current.linearMovementVelocity, cent->velocity );
 		VectorCopy( cent->current.origin, cent->trailOrigin );
+
+		if( newProjectile )
+		{
+			CG_VR_NewProjectile( cent );
+			CG_VR_OffsetProjectile( cent, cent->trailOrigin );
+		}
 	}
 	else
 	{
@@ -707,6 +715,9 @@ void CG_ExtrapolateLinearProjectile( centity_t *cent )
 
 	for( i = 0; i < 3; i++ )
 		cent->ent.origin[i] = cent->ent.origin2[i] = cent->ent.lightingOrigin[i] = cent->current.origin[i];
+
+	CG_VR_OffsetProjectile( cent, cent->ent.origin );
+	VectorCopy( cent->ent.origin, cent->ent.origin2 );
 
 	AnglesToAxis( cent->current.angles, cent->ent.axis );
 }

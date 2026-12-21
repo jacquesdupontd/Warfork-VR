@@ -1025,6 +1025,8 @@ static const glsl_feature_t * const glsl_programtypes_features[] =
 "#define qf_shadow shadow2DEXT\n" \
 "\n"
 
+// ES 3 : highp obligatoire dans les fragments, et les uniforms communs aux deux étages doivent
+// avoir la même précision (int vaut mediump par défaut côté fragment, d'où un échec d'édition de liens)
 #define QF_BUILTIN_GLSL_MACROS_GLSL300ES "" \
 "#ifdef VERTEX_SHADER\n" \
 "# define qf_varying out\n" \
@@ -1032,11 +1034,8 @@ static const glsl_feature_t * const glsl_programtypes_features[] =
 "# define qf_attribute in\n" \
 "#endif\n" \
 "#ifdef FRAGMENT_SHADER\n" \
-"# ifdef QF_FRAGMENT_PRECISION_HIGH\n" \
-"   precision highp float;\n" \
-"# else\n" \
-"   precision mediump float;\n" \
-"# endif\n" \
+"  precision highp float;\n" \
+"  precision highp int;\n" \
 "  precision lowp sampler2DArray;\n" \
 "  precision lowp sampler3D;\n" \
 "  precision lowp sampler2DShadow;\n" \
@@ -2725,9 +2724,11 @@ static void RP_BindAttrbibutesLocations( glsl_program_t *program )
 		qglBindAttribLocationARB( program->object, VATTRIB_INSTANCE_XYZS, "a_InstancePosAndScale" );
 	}
 
+#ifndef GL_ES_VERSION_2_0 // en ES la sortie est fixée par layout(location = 0)
 	if( glConfig.shadingLanguageVersion >= 130 ) {
 		qglBindFragDataLocation( program->object, 0, "qf_FragColor" );
 	}
+#endif
 }
 
 /*

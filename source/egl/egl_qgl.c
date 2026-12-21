@@ -126,12 +126,12 @@ qgl_initerr_t QGL_Init( const char *dllname ) {
 ** Returns information about the GL DLL.
 */
 const qgl_driverinfo_t *QGL_GetDriverInfo( void ) {
-	// libGLESv2 exposes GLES2 and above, libGLESv3 is a symlink to it
+	// libGLESv3 exporte toutes les fonctions du coeur ES 3.2
 	static const qgl_driverinfo_t driver =
 	{
 #ifdef __ANDROID__
-		"libGLESv2.so",
-		"gl_driver_android"
+		"libGLESv3.so",
+		NULL
 #endif
 	};
 	return &driver;

@@ -739,6 +739,9 @@ static void CL_DiscordJoinRequest( const DiscordUser *request )
  */
 void CL_InitDiscord( void )
 {
+#ifdef __ANDROID__
+	// pas de client Discord dans le casque : les autres appels Discord_* sont alors sans effet
+#else
 	static DiscordEventHandlers handlers = {
 		.ready = CL_DiscordReady,
 		.disconnected = CL_DiscordDisconnected,
@@ -747,6 +750,7 @@ void CL_InitDiscord( void )
 		.errored = CL_DiscordDisconnected,
 	};
 	Discord_Initialize( G_STRINGIFY( DISCORD_APP_ID ), &handlers, 1, NULL );
+#endif
 }
 
 /*

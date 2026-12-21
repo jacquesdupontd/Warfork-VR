@@ -33,9 +33,8 @@ bool Sys_Library_Close( void *lib ) {
 * Sys_Library_GetFullName
 */
 const char *Sys_Library_GetFullName( const char *name ) {
-	static char tempname[PATH_MAX];
-	Q_snprintfz( tempname, sizeof( tempname ), "%s/lib/%s", sys_android_internalDataPath, COM_FileBase( name ) );
-	return tempname;
+	// nom nu : le linker cherche dans les bibliothèques de l'APK (lib/arm64-v8a)
+	return COM_FileBase( name );
 }
 
 /*

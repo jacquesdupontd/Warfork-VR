@@ -30,23 +30,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 typedef struct {
 	EGLDisplay display;
 	EGLConfig config;
-	int format;
-
-	bool multithreadedRendering;
-
-	EGLContext context; // Main thread context
-
-	EGLSurface mainThreadPbuffer; // Bound to the main thread when the rendering thread is active
-
-	// Window surface and fake minimized surface - used on the thread that is currently rendering
-	EGLSurface surface;
-	int swapInterval;
-	EGLSurface noWindowPbuffer;
-
-	// Window replacement in the rendering thread
-	qmutex_t *windowMutex;
-	volatile EGLNativeWindowType window; // Only main can change
-	volatile bool windowChanged;
+	EGLContext context;
+	EGLSurface pbuffer; // surface factice, le rendu va dans des FBO
 
 	void *EGLLib, *OpenGLLib;
 } glwstate_t;

@@ -467,3 +467,8 @@ static inline unsigned int trap_IN_SupportedDevices( void )
 {
 	return CGAME_IMPORT.IN_SupportedDevices();
 }
+
+static inline void trap_VR_GetState( vr_state_t *out )
+{
+	CGAME_IMPORT.VR_GetState( out );
+}

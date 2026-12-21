@@ -373,6 +373,13 @@ static bool CL_GameModule_AddRawSamplesListener( struct cinematics_s *cin,
 
 //==============================================
 
+#ifndef __ANDROID__
+static void CL_GameModule_NoVRState( vr_state_t *out )
+{
+	memset( out, 0, sizeof( *out ) );
+}
+#endif
+
 /*
 * CL_GameModule_Init
 */
@@ -505,6 +512,11 @@ void CL_GameModule_Init( void )
 	import.IN_GetThumbsticks = IN_GetThumbsticks;
 	import.IN_IME_GetCandidates = IN_IME_GetCandidates;
 	import.IN_SupportedDevices = IN_SupportedDevices;
+#ifdef __ANDROID__
+	import.VR_GetState = VR_GetState;
+#else
+	import.VR_GetState = CL_GameModule_NoVRState;
+#endif
 
 	import.steam_import = (struct steam_import_s)DECLARE_STEAM_STRUCT();
 
@@ -673,6 +685,15 @@ void CL_GameModule_AddViewAngles( vec3_t viewangles, float frametime, bool flipp
 {
 	if( cge )
 		cge->AddViewAngles( viewangles, frametime, flipped );
+}
+
+/*
+* CL_GameModule_VRModifyCmd
+*/
+void CL_GameModule_VRModifyCmd( usercmd_t *cmd, vec3_t viewangles )
+{
+	if( cge && cls.cgameActive && cge->VR_ModifyCmd )
+		cge->VR_ModifyCmd( cmd, viewangles );
 }
 
 /*

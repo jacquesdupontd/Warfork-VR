@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../ref_base/ref_mod.h"
 #include "../steamshim/src/mod_steam.h"
 #include "../qcommon/mod_fs.h"
+#include "../vr/vr_shared.h"
 
 struct orientation_s;
 struct bonepose_s;
@@ -47,7 +48,7 @@ typedef void ( *fdrawchar_t )( int x, int y, int w, int h, float s1, float t1, f
 
 // cg_public.h -- client game dll information visible to engine
 
-#define	CGAME_API_VERSION   98
+#define	CGAME_API_VERSION   99
 
 //
 // structs and variables shared with the main engine
@@ -222,6 +223,9 @@ typedef struct
 		int *selected, int *firstKey );
 	unsigned int ( *IN_SupportedDevices )( void );
 
+	// VR : poses du casque et de la manette (tout à zéro hors VR)
+	void ( *VR_GetState )( vr_state_t *out );
+
 	struct steam_import_s steam_import;
 } cgame_import_t;
 
@@ -329,6 +333,12 @@ typedef struct
 
 
 	void ( *PlayVoice )( void *buffer, size_t size, int clientnum );
+
+	/**
+	 * VR : remplace les angles de la commande par la visée et oriente le déplacement sur la tête.
+	 * Appelé après l'écriture de cmd->angles ; viewangles = cap du corps, en entrée/sortie.
+	 */
+	void ( *VR_ModifyCmd )( usercmd_t *cmd, vec3_t viewangles );
 } cgame_export_t;
 
 #endif

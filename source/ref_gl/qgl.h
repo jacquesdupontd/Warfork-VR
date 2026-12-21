@@ -62,6 +62,14 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define GL_GLEXT_LEGACY
 #define GLX_GLXEXT_LEGACY
 
+#if defined (__ANDROID__)
+// OpenGL ES 3.2 : ces en-têtes définissent GL_ES_VERSION_2_0, ce qui active les chemins ES du moteur
+# include <EGL/egl.h>
+# include <EGL/eglext.h>
+# include <GLES3/gl32.h>
+# include <GLES2/gl2ext.h>
+#else
+
 #if !defined (__MACOSX__)
 #ifdef _WIN32
 #include <windows.h>
@@ -77,6 +85,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 # include <OpenGL/gl.h>
 # include <OpenGL/glext.h>
 #endif
+
+#endif // __ANDROID__
 
 #undef GL_GLEXT_LEGACY
 #undef GLX_GLXEXT_LEGACY
@@ -173,8 +183,14 @@ QGL_EXTERN	const char				*(*qglGetGLWExtensionsString)( void );
 #ifndef GL_ARB_vertex_buffer_object
 #define GL_ARB_vertex_buffer_object
 
+#ifdef __ANDROID__
+// en arm64 les pointeurs ES de glBufferData/SubData sont sur 64 bits
+typedef GLintptr GLintptrARB;
+typedef GLsizeiptr GLsizeiptrARB;
+#else
 typedef int GLintptrARB;
 typedef int GLsizeiptrARB;
+#endif
 
 #define GL_ARRAY_BUFFER_ARB									0x8892
 #define GL_ELEMENT_ARRAY_BUFFER_ARB							0x8893
@@ -486,7 +502,7 @@ typedef unsigned short GLhalfARB;
 #ifdef GL_HALF_FLOAT
 #undef GL_HALF_FLOAT
 #endif
-#ifdef GL_ES_VERSION_2_0
+#if defined( GL_ES_VERSION_2_0 ) && !defined( GL_ES_VERSION_3_0 )
 #define GL_HALF_FLOAT										0x8D61
 #else
 #define GL_HALF_FLOAT										0x140B
@@ -675,6 +691,7 @@ QGL_FUNC(void, glPolygonMode, (GLenum face, GLenum mode));
 QGL_FUNC(void, glClearDepthf, (GLclampf depth));
 QGL_FUNC(void, glDepthRangef, (GLclampf zNear, GLclampf zFar));
 QGL_FUNC(void, glGetShaderPrecisionFormat, (GLenum shaderType, GLenum precisionType, GLint *range, GLint *precision));
+QGL_FUNC_OPT(void, glInvalidateFramebuffer, (GLenum target, GLsizei numAttachments, const GLenum *attachments));
 #ifndef qglClearDepth
 #define qglClearDepth qglClearDepthf
 #define qglDepthRange qglDepthRangef
@@ -853,7 +870,7 @@ QGL_FUNC(GLint, glGetAttribLocation, (GLhandleARB programObj, const GLcharARB *n
 #define qglDisableVertexAttribArrayARB qglDisableVertexAttribArray
 #define qglBindAttribLocationARB qglBindAttribLocation
 #define qglGetActiveAttribARB qglGetActiveAttrib
-#define qglGetAttribLocationARB qglGetAttribLocationARB
+#define qglGetAttribLocationARB qglGetAttribLocation
 #endif
 #endif
 

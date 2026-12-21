@@ -41,6 +41,22 @@ static r_fbo_t *r_bound_framebuffer_object;
 static int r_num_framebuffer_objects;
 static r_fbo_t r_framebuffer_objects[MAX_FRAMEBUFFER_OBJECTS];
 
+// cible réelle de l'objet 0 (VR : oeil ou couche HUD), 0 = surface de la fenêtre
+static unsigned int r_default_fbo;
+static int r_default_width, r_default_height;
+
+/*
+* RFB_SetDefaultTarget
+*
+* Takes effect on the next RFB_BindObject( 0 ).
+*/
+void RFB_SetDefaultTarget( unsigned int fbo, int width, int height )
+{
+	r_default_fbo = fbo;
+	r_default_width = width;
+	r_default_height = height;
+}
+
 /*
 * RFB_Init
 */
@@ -49,7 +65,7 @@ void RFB_Init( void )
 	r_num_framebuffer_objects = 0;
 	memset( r_framebuffer_objects, 0, sizeof( r_framebuffer_objects ) );
 
-	qglBindFramebufferEXT( GL_FRAMEBUFFER_EXT, 0 );
+	qglBindFramebufferEXT( GL_FRAMEBUFFER_EXT, r_default_fbo );
 	r_bound_framebuffer_objectID = 0;
 	r_bound_framebuffer_object = NULL;
 
@@ -158,7 +174,7 @@ found:
 	if( r_bound_framebuffer_objectID )
 		qglBindFramebufferEXT( GL_FRAMEBUFFER_EXT, r_bound_framebuffer_object->objectID );
 	else
-		qglBindFramebufferEXT( GL_FRAMEBUFFER_EXT, 0 );
+		qglBindFramebufferEXT( GL_FRAMEBUFFER_EXT, r_default_fbo );
 
 	return i+1;
 }
@@ -213,7 +229,7 @@ void RFB_BindObject( int object )
 	if( !object )
 	{
 		if( r_frambuffer_objects_initialized )
-			qglBindFramebufferEXT( GL_FRAMEBUFFER_EXT, 0 );
+			qglBindFramebufferEXT( GL_FRAMEBUFFER_EXT, r_default_fbo );
 		r_bound_framebuffer_objectID = 0;
 		r_bound_framebuffer_object = NULL;
 		return;
@@ -277,7 +293,7 @@ void RFB_AttachTextureToObject( int object, image_t *texture )
 		qglFramebufferTexture2DEXT( GL_FRAMEBUFFER_EXT, GL_STENCIL_ATTACHMENT_EXT, GL_TEXTURE_2D, texture->texnum, 0 );
 	}
 
-	qglBindFramebufferEXT( GL_FRAMEBUFFER_EXT, r_bound_framebuffer_objectID ? r_bound_framebuffer_object->objectID : 0 );
+	qglBindFramebufferEXT( GL_FRAMEBUFFER_EXT, r_bound_framebuffer_objectID ? r_bound_framebuffer_object->objectID : r_default_fbo );
 }
 
 /*
@@ -349,7 +365,7 @@ void RFB_BlitObject( int dest, int bitMask, int mode )
 			break;
 	}
 
-	qglBindFramebufferEXT( GL_FRAMEBUFFER_EXT, 0 );
+	qglBindFramebufferEXT( GL_FRAMEBUFFER_EXT, r_default_fbo );
 	qglBindFramebufferEXT( GL_READ_FRAMEBUFFER_EXT, fbo->objectID );
 	qglBindFramebufferEXT( GL_DRAW_FRAMEBUFFER_EXT, destfbo->objectID );
 	qglBlitFramebufferEXT( 0, 0, fbo->width, fbo->height, dx, dy, dx + dw, dy + dh, bits, GL_NEAREST );
@@ -395,8 +411,8 @@ void RFB_GetObjectSize( int object, int *width, int *height )
 	r_fbo_t *fbo;
 
 	if( !object ) {
-		*width = glConfig.width;
-		*height = glConfig.height;
+		*width = r_default_width ? r_default_width : glConfig.width;
+		*height = r_default_height ? r_default_height : glConfig.height;
 		return;
 	}
 
@@ -447,6 +463,8 @@ void RFB_Shutdown( void )
 		RFB_DeleteObject( r_framebuffer_objects + i );
 	}
 
+	r_default_fbo = 0;
+	r_default_width = r_default_height = 0;
 	qglBindFramebufferEXT( GL_FRAMEBUFFER_EXT, 0 );
 	r_bound_framebuffer_objectID = 0;
 

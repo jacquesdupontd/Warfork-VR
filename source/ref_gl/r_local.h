@@ -81,6 +81,7 @@ typedef struct superLightStyle_s
 #include "r_model.h"
 #include "r_trace.h"
 #include "r_program.h"
+#include "r_vr.h"
 
 #ifdef CGAMEGETLIGHTORIGIN
 #define SHADOW_MAPPING			2
@@ -196,6 +197,9 @@ typedef struct
 	vec3_t			lodOrigin;
 	vec3_t			pvsOrigin;
 	cplane_t		clipPlane;
+
+	bool			vrEye;				// projection asymétrique d'un oeil (VR)
+	float			vrTan[4];			// tan gauche, droite, haut, bas
 } refinst_t;
 
 //====================================================
@@ -511,6 +515,7 @@ bool	RFB_CheckObjectStatus( void );
 void		RFB_GetObjectSize( int object, int *width, int *height );
 void		RFB_FreeUnusedObjects( void );
 void		RFB_Shutdown( void );
+void		RFB_SetDefaultTarget( unsigned int fbo, int width, int height );
 
 //
 // r_light.c
@@ -567,6 +572,7 @@ void		R_SetGamma( float gamma );
 void		R_SetWallFloorColors( const vec3_t wallColor, const vec3_t floorColor );
 void		R_SetDrawBuffer( const char *drawbuffer );
 void		R_Set2DMode( bool enable );
+void		R_PolyBlend( void );
 void		R_RenderView( const refdef_t *fd );
 const msurface_t *R_GetDebugSurface( void );
 const char *R_WriteSpeedsMessage( char *out, size_t size );

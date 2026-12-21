@@ -32,6 +32,10 @@
 #include "keys.h"
 #include "console.h"
 
+#ifdef __ANDROID__
+#include "vr/vr_client.h"
+#endif
+
 
 typedef struct shader_s shader_t;
 typedef struct qfontface_s qfontface_t;
@@ -449,6 +453,7 @@ void CL_GameModule_ClearInputState( void );
 uint8_t CL_GameModule_GetButtonBits( void );
 void CL_GameModule_AddViewAngles( vec3_t viewangles, float frametime, bool flipped );
 void CL_GameModule_AddMovement( vec3_t movement );
+void CL_GameModule_VRModifyCmd( usercmd_t *cmd, vec3_t viewangles );
 void CL_GameModule_TouchEvent( int id, touchevent_t type, int x, int y, unsigned int time );
 bool CL_GameModule_IsTouchDown( int id );
 bool CL_GameModule_GetBlocklistItem( size_t index, uint64_t* steamid_out, char* name, size_t* name_len_in_out );

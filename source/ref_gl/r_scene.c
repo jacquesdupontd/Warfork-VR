@@ -300,6 +300,74 @@ static void R_BlitTextureToScrFbo( const refdef_t *fd, image_t *image, int dstFb
 	RB_Scissor( 0, 0, rf.frameBufferWidth, rf.frameBufferHeight );
 }
 
+#ifdef __ANDROID__
+/*
+* R_VR_RenderWorld
+*
+* Une vue par oeil dans les images de swapchain. La visibilité (PVS) et les LOD partent du centre de la
+* tête, le frustum et la projection sont ceux de chaque oeil.
+*/
+static void R_VR_RenderWorld( void )
+{
+	static refinst_t base;
+	static refdef_t center;
+	int i, width, height;
+
+	center = rn.refdef;
+	center.rdflags &= ~RDF_FLIPPED;
+	R_VR_EyeSize( &width, &height );
+
+	R_BuildShadowGroups();
+
+	base = rn;
+
+	for( i = 0; i < 2; i++ ) {
+		const refdef_vreye_t *eye = &center.vrEyes[i];
+		static refdef_t eyefd;
+
+		rn = base;
+
+		eyefd = center;
+		VectorCopy( eye->vieworg, eyefd.vieworg );
+		Matrix3_Copy( eye->viewaxis, eyefd.viewaxis );
+		eyefd.x = eyefd.y = eyefd.scissor_x = eyefd.scissor_y = 0;
+		eyefd.width = eyefd.scissor_width = width;
+		eyefd.height = eyefd.scissor_height = height;
+		// ouverture symétrique englobante, pour les LOD et les ombres
+		eyefd.fov_x = RAD2DEG( 2.0f * atan( max( -eye->tan[0], eye->tan[1] ) ) );
+		eyefd.fov_y = RAD2DEG( 2.0f * atan( max( eye->tan[2], -eye->tan[3] ) ) );
+
+		rn.refdef = eyefd;
+		rn.vrEye = true;
+		Vector4Copy( eye->tan, rn.vrTan );
+		VectorCopy( center.vieworg, rn.pvsOrigin );
+		VectorCopy( center.vieworg, rn.lodOrigin );
+		rsc.refdef = eyefd; // taille des portails et des ombres, flash d'écran
+
+		R_VR_BindEye( i );
+		Vector4Set( rn.viewport, 0, 0, width, height );
+		Vector4Set( rn.scissor, 0, 0, width, height );
+
+		R_RenderView( &eyefd );
+
+		R_RenderDebugSurface( &eyefd );
+
+		R_PolyBlend();
+
+		R_Set2DMode( false );
+
+		R_VR_EndEye();
+	}
+
+	rn = base;
+	rsc.refdef = center;
+
+	R_VR_BindHud();
+
+	R_VR_MarkWorldRendered();
+}
+#endif
+
 /*
 * R_RenderScene
 */
@@ -331,6 +399,7 @@ void R_RenderScene( const refdef_t *fd )
 	fd = &rn.refdef;
 
 	rn.renderFlags = RF_NONE;
+	rn.vrEye = false;
 
 	rn.farClip = R_DefaultFarClip();
 	rn.clipFlags = 15;
@@ -345,7 +414,24 @@ void R_RenderScene( const refdef_t *fd )
 	fbFlags = 0;
 	rn.fbColorAttachment = rn.fbDepthAttachment = NULL;
 	
-	if( !( fd->rdflags & RDF_NOWORLDMODEL ) ) {
+#ifdef __ANDROID__
+	if( R_VR_Active() && ( fd->rdflags & RDF_VR ) && !( fd->rdflags & RDF_NOWORLDMODEL ) ) {
+		// pas de post-traitement ni de particules douces : tout va directement dans les yeux
+		R_VR_RenderWorld();
+
+		R_Set2DMode( true );
+
+		ri.Mutex_Lock( rf.speedsMsgLock );
+		R_WriteSpeedsMessage( rf.speedsMsg, sizeof( rf.speedsMsg ) );
+		ri.Mutex_Unlock( rf.speedsMsgLock );
+
+		TracyCZoneEnd( ctx );
+		return;
+	}
+#endif
+
+	// en VR, jamais de post-traitement (les copies d'écran ont la taille de la couche HUD)
+	if( !( fd->rdflags & RDF_NOWORLDMODEL ) && !R_VR_Active() ) {
 		if( r_soft_particles->integer && ( rsh.screenTexture != NULL ) ) {
 			rn.fbColorAttachment = rsh.screenTexture;
 			rn.fbDepthAttachment = rsh.screenDepthTexture;

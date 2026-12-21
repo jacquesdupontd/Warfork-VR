@@ -2875,6 +2875,15 @@ void CL_Frame( int realmsec, int gamemsec )
 		roundingMsec += max( ( 1000.0f / maxFps ), 1.0f ) - minMsec;
 #endif
 	}
+#ifdef __ANDROID__
+	else if( VR_SessionRunning() )
+	{
+		// c'est xrWaitFrame qui cadence : ni cl_maxfps ni le plafond "fenêtre inactive"
+		maxFps = 10000.0f;
+		minMsec = 1;
+		roundingMsec = 0;
+	}
+#endif
 	else if( cl_maxfps->integer > 0 && !cl_timedemo->integer 
 		&& !( cls.demo.avi_video && cls.state == CA_ACTIVE ) )
 	{
@@ -2908,6 +2917,10 @@ void CL_Frame( int realmsec, int gamemsec )
 
 		sleep = sleep || (cls.state == CA_CINEMATIC || cls.state == CA_DISCONNECTED);
 		sleep = sleep || !VID_AppIsActive(); // FIXME: not sure about listen server here..
+#ifdef __ANDROID__
+		if( VR_SessionRunning() )
+			sleep = false;
+#endif
 
 		if( sleep && minMsec - extraMsec > 1 )
 			Sys_Sleep( 1 );

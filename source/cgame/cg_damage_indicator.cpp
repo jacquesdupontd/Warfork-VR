@@ -43,7 +43,8 @@ void CG_DamageIndicatorAdd( int damage, const vec3_t dir )
 		return;
 
 	playerAngles[PITCH] = 0;
-	playerAngles[YAW] = cg.predictedPlayerState.viewangles[YAW];
+	// en VR, les côtés sont ceux de la tête et non de la visée
+	playerAngles[YAW] = CG_VR_Active() ? cg.view.angles[YAW] : cg.predictedPlayerState.viewangles[YAW];
 	playerAngles[ROLL] = 0;
 
 	Matrix3_FromAngles( playerAngles, playerAxis );

@@ -286,6 +286,13 @@ void CG_CalcViewWeapon( cg_viewweapon_t *viewweapon )
 		viewweapon->ent.shaderRGBA[3] = bound( 0, cg_gun_alpha->value, 1 ) * 255.0f;
 	}
 
+	// Warfork VR : arme dans la main, sans offsets ni bob ni fov d'arme
+	if( CG_VR_Active() )
+	{
+		CG_VR_PlaceViewWeapon( viewweapon );
+		return;
+	}
+
 	// calculate the entity position
 #if 1
 	VectorCopy( cg.view.origin, viewweapon->ent.origin );

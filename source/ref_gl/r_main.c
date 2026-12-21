@@ -773,7 +773,7 @@ void R_ResetScissor( void )
 /*
 * R_PolyBlend
 */
-static void R_PolyBlend( void )
+void R_PolyBlend( void )
 {
 	if( !r_polyblend->integer )
 		return;
@@ -978,6 +978,17 @@ static void R_SetupViewMatrices( void )
 	if( rd->rdflags & RDF_USEORTHO ) {
 		Matrix4_OrthogonalProjection( -rd->ortho_x, rd->ortho_x, -rd->ortho_y, rd->ortho_y, 
 			-rn.farClip, rn.farClip, rn.projectionMatrix );
+	}
+	else if( rn.vrEye ) {
+		float l = rn.vrTan[0], r = rn.vrTan[1], u = rn.vrTan[2], d = rn.vrTan[3];
+		float *m = rn.projectionMatrix;
+
+		// mêmes plans proche/lointain que la projection symétrique, centre optique décalé
+		Matrix4_PerspectiveProjection( 90, 90, Z_NEAR, rn.farClip, 0, m );
+		m[0] = 2.0f / ( r - l );
+		m[5] = 2.0f / ( u - d );
+		m[8] = ( r + l ) / ( r - l );
+		m[9] = ( u + d ) / ( u - d );
 	}
 	else {
 		Matrix4_PerspectiveProjection( rd->fov_x, rd->fov_y, 
@@ -1629,6 +1640,12 @@ void R_BeginFrame( float cameraSeparation, bool forceClear, bool forceVsync )
 
 	RB_BeginFrame();
 
+#ifdef __ANDROID__
+	R_VR_BeginFrame();
+	if( R_VR_Active() )
+		forceClear = false; // la couche HUD est déjà effacée en transparent
+#endif
+
 #ifndef GL_ES_VERSION_2_0
 	if( cameraSeparation && ( !glConfig.stereoEnabled || !R_IsRenderingToScreen() ) )
 		cameraSeparation = 0;
@@ -1692,15 +1709,22 @@ void R_EndFrame( void )
 	// render previously batched 2D geometry, if any
 	RB_FlushDynamicMeshes();
 
-	R_PolyBlend();
-	
-	R_ApplyBrightness();
+	// en VR le flash d'écran est appliqué sur chaque oeil, pas sur le panneau HUD
+	if( !R_VR_Active() ) {
+		R_PolyBlend();
+
+		R_ApplyBrightness();
+	}
 
 	// reset the 2D state so that the mode will be 
 	// properly set back again in R_BeginFrame
 	R_Set2DMode( false );
 
 	RB_EndFrame();
+
+#ifdef __ANDROID__
+	R_VR_EndFrame();
+#endif
 
 	GLimp_EndFrame();
 

@@ -93,6 +93,7 @@ typedef struct r_backend_s
 		vattribmask_t	lastVAttribs, lastHalfFloatVAttribs;
 
 		int				fbWidth, fbHeight;
+		bool			hudAlpha;		// cible HUD VR : alpha prémultiplié
 
 		float			depthmin, depthmax;
 

@@ -341,6 +341,42 @@ void RB_Cull( int cull )
 	rb.gl.faceCull = cull;
 }
 
+#ifdef __ANDROID__
+/*
+* RB_HudBlendFunc
+*
+* La couche HUD est composée en alpha prémultiplié par-dessus le monde : l'alpha doit porter la
+* couverture, les mélanges additifs et modulants ne la modifient pas.
+*/
+static void RB_HudBlendFunc( int blendsrc, int blenddst )
+{
+	bool keepAlpha = blenddst == GL_ONE || blenddst == GL_SRC_COLOR || blenddst == GL_ONE_MINUS_SRC_COLOR ||
+		blendsrc == GL_DST_COLOR || blendsrc == GL_ONE_MINUS_DST_COLOR;
+
+	if( keepAlpha )
+		qglBlendFuncSeparate( blendsrc, blenddst, GL_ZERO, GL_ONE );
+	else
+		qglBlendFuncSeparate( blendsrc, blenddst, GL_ONE, GL_ONE_MINUS_SRC_ALPHA );
+}
+
+/*
+* RB_SetHudAlpha
+*/
+static void RB_SetHudAlpha( bool enable )
+{
+	int state;
+
+	if( rb.gl.hudAlpha == enable )
+		return;
+	rb.gl.hudAlpha = enable;
+
+	// force la réapplication du mélange et du masque de couleur
+	state = rb.gl.state;
+	rb.gl.state = state ^ ( GLSTATE_BLEND_MASK|GLSTATE_ALPHAWRITE );
+	RB_SetState( state );
+}
+#endif
+
 /*
 * RB_SetState
 */
@@ -419,10 +455,24 @@ void RB_SetState( int state )
 			if( !( rb.gl.state & GLSTATE_BLEND_MASK ) )
 				qglEnable( GL_BLEND );
 
+#ifdef __ANDROID__
+			if( rb.gl.hudAlpha )
+				RB_HudBlendFunc( blendsrc, blenddst );
+			else
+#endif
 			qglBlendFuncSeparateEXT( blendsrc, blenddst, GL_ONE, GL_ONE );
 		}
 		else
 		{
+#ifdef __ANDROID__
+			if( rb.gl.hudAlpha )
+			{
+				// opaque : l'alpha ne doit jamais trouer ce qui couvre déjà la couche
+				qglEnable( GL_BLEND );
+				qglBlendFuncSeparate( GL_ONE, GL_ZERO, GL_ONE, GL_ONE );
+			}
+			else
+#endif
 			qglDisable( GL_BLEND );
 		}
 	}
@@ -431,6 +481,10 @@ void RB_SetState( int state )
 	{
 		if( state & GLSTATE_NO_COLORWRITE )
 			qglColorMask( GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE );
+#ifdef __ANDROID__
+		else if( rb.gl.hudAlpha )
+			qglColorMask( GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE );
+#endif
 		else
 			qglColorMask( GL_TRUE, GL_TRUE, GL_TRUE, ( state & GLSTATE_ALPHAWRITE ) ? GL_TRUE : GL_FALSE );
 	}
@@ -651,6 +705,10 @@ void RB_BindFrameBufferObject( int object )
 	int width, height;
 
 	RFB_BindObject( object );
+
+#ifdef __ANDROID__
+	RB_SetHudAlpha( object == 0 && R_VR_IsHudTarget() );
+#endif
 
 	RFB_GetObjectSize( object, &width, &height );
 

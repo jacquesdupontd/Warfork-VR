@@ -52,6 +52,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define RDF_WORLDOUTLINES		0x40	// draw cell outlines for world surfaces
 #define RDF_CROSSINGWATER		0x80	// potentially crossing water surface
 #define RDF_USEORTHO			0x100	// use orthographic projection
+#define RDF_VR					0x200	// render the world once per eye using refdef_t.vrEyes
 
 // skm flags
 #define SKM_ATTACHMENT_BONE		1
@@ -168,6 +169,14 @@ typedef struct entity_s
 	};
 } entity_t;
 
+// one eye of a VR view, in world space
+typedef struct
+{
+	vec3_t vieworg;
+	mat3_t viewaxis;
+	float tan[4];						// tan of left, right, up, down half angles (left and down negative)
+} refdef_vreye_t;
+
 typedef struct refdef_s
 {
 	int x, y, width, height;			// viewport, in virtual screen coordinates
@@ -184,6 +193,7 @@ typedef struct refdef_s
 	float weaponAlpha;
 	float minLight;						// minimum value of ambient lighting applied to RF_MINLIGHT entities
 	struct shader_s *colorCorrection;	// post processing color correction lookup table to apply
+	refdef_vreye_t vrEyes[2];			// left and right eyes when rdflags has RDF_VR
 } refdef_t;
 
 typedef struct {

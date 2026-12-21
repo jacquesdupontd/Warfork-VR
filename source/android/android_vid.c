@@ -18,7 +18,14 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
+// android_vid.c -- un seul mode vidéo : la couche 2D (HUD, menus, console) affichée par OpenXR.
+// La taille de rendu des yeux est celle des swapchains, indépendante de ce mode.
+
 #include "android_sys.h"
+#include "../client/client.h"
+
+#define VID_ANDROID_HUD_WIDTH	1920
+#define VID_ANDROID_HUD_HEIGHT	1080
 
 void VID_EnableAltTab( bool enable ) {
 }
@@ -30,106 +37,16 @@ void VID_FlashWindow( int count ) {
 }
 
 bool VID_GetDefaultMode( int *width, int *height ) {
-	int i, modeWidth, modeHeight, lastWidth = 0, lastHeight = 0;
-	static int maxWidth;
-
-	if( !maxWidth ) {
-		JNIEnv *env = Sys_Android_GetJNIEnv();
-
-		jstring name;
-		jobject activityManager;
-		jclass activityManagerClass;
-		jmethodID getDeviceConfigurationInfo;
-
-		jobject configurationInfo;
-		jclass configurationInfoClass;
-		jfieldID reqGlEsVersion;
-
-		name = ( *env )->NewStringUTF( env, "activity" );
-		activityManager = ( *env )->CallObjectMethod( env, sys_android_app->activity->clazz, sys_android_getSystemService, name );
-		( *env )->DeleteLocalRef( env, name );
-		activityManagerClass = ( *env )->FindClass( env, "android/app/ActivityManager" );
-		getDeviceConfigurationInfo = ( *env )->GetMethodID( env, activityManagerClass,
-															"getDeviceConfigurationInfo", "()Landroid/content/pm/ConfigurationInfo;" );
-		( *env )->DeleteLocalRef( env, activityManagerClass );
-
-		configurationInfo = ( *env )->CallObjectMethod( env, activityManager, getDeviceConfigurationInfo );
-		( *env )->DeleteLocalRef( env, activityManager );
-		configurationInfoClass = ( *env )->FindClass( env, "android/content/pm/ConfigurationInfo" );
-		reqGlEsVersion = ( *env )->GetFieldID( env, configurationInfoClass, "reqGlEsVersion", "I" );
-		( *env )->DeleteLocalRef( env, configurationInfoClass );
-
-		// Use full HD as the default on GPUs that support OpenGL ES 3.1, created in 2014 or later, such as NVIDIA Tegra K1.
-		maxWidth = ( ( ( *env )->GetIntField( env, configurationInfo, reqGlEsVersion ) >= 0x30001 ) ? 1920 : 1280 );
-		( *env )->DeleteLocalRef( env, configurationInfo );
-	}
-
-	for( i = 0; VID_GetModeInfo( &modeWidth, &modeHeight, i ); i++ ) {
-		if( modeWidth > maxWidth ) {
-			break;
-		}
-
-		lastWidth = modeWidth;
-		lastHeight = modeHeight;
-	}
-
-	assert( lastWidth && lastHeight ); // this function may be called only after vid mode initialization
-	*width = lastWidth;
-	*height = lastHeight;
-
+	*width = VID_ANDROID_HUD_WIDTH;
+	*height = VID_ANDROID_HUD_HEIGHT;
 	return true;
 }
 
 unsigned int VID_GetSysModes( vidmode_t *modes ) {
-	ANativeWindow *window = sys_android_app->window;
-	int windowWidth, windowHeight;
-	int density;
-	float densityStep;
-	int i;
-
-	if( !window ) {
-		return 0;
+	if( modes ) {
+		VID_GetDefaultMode( &modes[0].width, &modes[0].height );
 	}
-
-	windowWidth = ANativeWindow_getWidth( window );
-	windowHeight = ANativeWindow_getHeight( window );
-	if( windowHeight > windowWidth ) {
-		// The window may be created in portrait orientation sometimes, for example, when launching in sleep mode.
-		int tempWidth = windowWidth;
-		windowWidth = windowHeight;
-		windowHeight = tempWidth;
-	}
-
-	if( windowHeight <= 480 ) {
-		if( modes ) {
-			modes[0].width = windowWidth;
-			modes[0].height = windowHeight;
-		}
-		return 1;
-	}
-
-	density = AConfiguration_getDensity( sys_android_app->config );
-	if( !density ) {
-		density = ACONFIGURATION_DENSITY_MEDIUM;
-	}
-	densityStep = 1.0f - ( float )( density - 40 ) / ( float )density;
-
-	for( i = 0; ; i++ ) {
-		float scale = 1.0f - densityStep * ( float )i;
-		int width = windowWidth * scale;
-		int height = windowHeight * scale;
-
-		if( ( width <= 0 ) || ( height < 480 ) ) {
-			break;
-		}
-
-		if( modes ) {
-			modes[i].width = width;
-			modes[i].height = height;
-		}
-	}
-
-	return i;
+	return 1;
 }
 
 void *VID_GetWindowHandle( void ) {
@@ -140,44 +57,25 @@ void VID_UpdateWindowPosAndSize( int x, int y ) {
 }
 
 float VID_GetPixelRatio( void ) {
-	static float invDensity;
-	int height;
-	int windowWidth, windowHeight;
-
-	if( !sys_android_app->window || !viddef.height ) {
-		return 1.0f;
-	}
-
-	if( !invDensity ) {
-		float density = AConfiguration_getDensity( sys_android_app->config ) * ( 1.0f / ( float )ACONFIGURATION_DENSITY_MEDIUM );
-		if( !density ) {
-			density = 1.0f / ( float )ACONFIGURATION_DENSITY_MEDIUM;
-		}
-		invDensity = 1.0f / density;
-	}
-
-	windowWidth = ANativeWindow_getWidth( sys_android_app->window );
-	windowHeight = ANativeWindow_getHeight( sys_android_app->window );
-	return ( float )viddef.height / ( ( float )( min( windowWidth, windowHeight ) ) * invDensity );
+	return 1.0f;
 }
 
 rserr_t VID_Sys_Init( const char *applicationName, const char *screenshotsPrefix, int startupColor,
-					  const int *iconXPM, bool verbose ) {
-	ANativeWindow *window = sys_android_app->window;
+					  const int *iconXPM, void *parentWindow, bool verbose ) {
 	rserr_t res;
 
-	res = re.Init( applicationName, screenshotsPrefix, startupColor,
-				   0, iconXPM, NULL, NULL, window, VID_GetPixelRatio(),
-				   verbose );
-
+	res = RF_Init( applicationName, screenshotsPrefix, startupColor, 0, iconXPM,
+				   NULL, NULL, sys_android_app->window, verbose );
 	if( res == rserr_ok ) {
-		VID_AppActivate( window != NULL, window == NULL, false );
+		VID_AppActivate( true, false ); // en VR, l'activité est à l'écran tant que le moteur tourne
 	}
 
 	return res;
 }
 
 void VID_Android_SetWindow( ANativeWindow *window ) {
-	re.SetWindow( NULL, NULL, window );
-	VID_AppActivate( window != NULL, window == NULL, false );
+	// la table du module de rendu est vide tant qu'il n'est pas chargé
+	if( VID_RefreshIsActive() ) {
+		RF_SetWindow( NULL, NULL, window );
+	}
 }

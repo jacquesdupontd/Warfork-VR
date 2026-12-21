@@ -64,6 +64,23 @@ void R_SetupFrustum( const refdef_t *rd, float farClip, cplane_t *frustum )
 		frustum[2].dist -= rd->ortho_y;
 		frustum[3].dist -= rd->ortho_y;
 	}
+	else if( rn.vrEye ) {
+		// ouverture asymétrique d'un oeil ; 'left' pointe à gauche, normales vers l'intérieur
+		float aL = atan( rn.vrTan[0] ), aR = atan( rn.vrTan[1] ), aU = atan( rn.vrTan[2] ), aD = atan( rn.vrTan[3] );
+
+		for( i = 0; i < 3; i++ ) {
+			frustum[0].normal[i] = -left[i] * cos( aL ) - forward[i] * sin( aL );
+			frustum[1].normal[i] = left[i] * cos( aR ) + forward[i] * sin( aR );
+			frustum[2].normal[i] = up[i] * cos( aD ) - forward[i] * sin( aD );
+			frustum[3].normal[i] = -up[i] * cos( aU ) + forward[i] * sin( aU );
+		}
+
+		for( i = 0; i < 4; i++ ) {
+			frustum[i].type = PLANE_NONAXIAL;
+			frustum[i].dist = DotProduct( rd->vieworg, frustum[i].normal );
+			frustum[i].signbits = SignbitsForPlane( &frustum[i] );
+		}
+	}
 	else {
 		vec3_t right;
 

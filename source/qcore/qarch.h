@@ -196,7 +196,9 @@ typedef UINT_PTR socket_handle_t;
 #define LIB_PREFIX "lib"
 #define LIB_SUFFIX ".so"
 
+#ifndef __ANDROID__ // OpenAL Soft lié en statique dans l'APK
 #define OPENAL_RUNTIME
+#endif
 
 // FIXME: move these to CMakeLists.txt
 #define LIBCURL_LIBNAME "libcurl.so.4|libcurl.so.3|libcurl.so"

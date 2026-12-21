@@ -284,6 +284,31 @@ void *Com_LoadGameLibrary( const char *basename, const char *apifuncname, void *
 	gamelib->lib = NULL;
 	gamelib->fullname = NULL;
 
+#ifdef __ANDROID__
+	// les modules sont des bibliothèques de l'APK : ni recherche dans le VFS du jeu, ni extraction
+	// (/sdcard est monté noexec), ni contrôle pure
+	{
+		char soname[MAX_QPATH];
+
+		Q_snprintfz( soname, sizeof( soname ), LIB_PREFIX "%s_" ARCH LIB_SUFFIX, basename );
+		gamelib->lib = Sys_Library_Open( soname );
+		APIfunc = gamelib->lib ? ( void *( * )( void * ) )Sys_Library_ProcAddress( gamelib->lib, apifuncname ) : NULL;
+		if( !APIfunc ) {
+			Com_Printf( "LoadLibrary (%s):(%s)\n", soname, Sys_Library_ErrorString() );
+			if( gamelib->lib ) {
+				Sys_Library_Close( gamelib->lib );
+			}
+			Mem_ZoneFree( gamelib );
+			return NULL;
+		}
+
+		gamelib->next = gamelibs;
+		gamelibs = gamelib;
+		*handle = gamelib;
+		return APIfunc( parms );
+	}
+#endif
+
 	libname_size = strlen( LIB_PREFIX ) + strlen( basename ) + 1 + strlen( ARCH ) + strlen( LIB_SUFFIX ) + 1;
 	libname = ( char* )Mem_TempMalloc( libname_size );
 	Q_snprintfz( libname, libname_size, LIB_PREFIX "%s_" ARCH LIB_SUFFIX, basename );

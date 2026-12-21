@@ -714,6 +714,12 @@ void SCR_UpdateScreen( void )
 	else if( cl_stereo_separation->value < 0 )
 		Cvar_SetValue( "cl_stereo_separation", 0.0 );
 
+#ifdef __ANDROID__
+	// la stéréo VR est faite par ref_gl, jamais par la double image du bureau
+	if( cl_stereo->integer )
+		Cvar_ForceSet( "cl_stereo", "0" );
+#endif
+
 	if( cl_stereo->integer )
 	{
 		numframes = 2;
@@ -735,6 +741,10 @@ void SCR_UpdateScreen( void )
 	{
 		static const char* const cl_frame = "Render Frame"; 	
 		TracyCFrameMarkStart(cl_frame);
+#ifdef __ANDROID__
+		// chaque image, chargements compris, est une trame OpenXR complète
+		VR_RenderBegin();
+#endif
 		RF_BeginFrame( separation[i], forceclear, forcevsync );
 
 		if( scr_draw_loading == 2 )
@@ -791,6 +801,9 @@ void SCR_UpdateScreen( void )
 		Dynvar_CallListeners( updatescreen, NULL );
 
 		RF_EndFrame();
+#ifdef __ANDROID__
+		VR_RenderEnd();
+#endif
 		TracyCFrameMarkEnd(cl_frame);
 	}
 }

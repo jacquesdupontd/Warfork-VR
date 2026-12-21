@@ -874,6 +874,9 @@ static void CG_SetupViewDef( cg_viewdef_t *view, int type, bool flipped )
 		if( cg_entities[view->POVent].serverFrame != cg.frame.serverFrame )
 			view->thirdperson = false;
 
+		if( CG_VR_Active() )
+			view->thirdperson = false;
+
 		// check for drawing gun
 		if( !view->thirdperson && view->POVent > 0 && view->POVent <= gs.maxclients )
 		{
@@ -927,7 +930,7 @@ static void CG_SetupViewDef( cg_viewdef_t *view, int type, bool flipped )
 
 			CG_ViewSmoothPredictedSteps( view->origin ); // smooth out stair climbing
 
-			if( cg_viewBob->integer && !cg_thirdPerson->integer ) {
+			if( cg_viewBob->integer && !cg_thirdPerson->integer && !CG_VR_Active() ) {
 				view->origin[2] += CG_ViewSmoothFallKick() * 6.5f;
 			}
 		}
@@ -986,6 +989,8 @@ static void CG_SetupViewDef( cg_viewdef_t *view, int type, bool flipped )
 	if( !view->playerPrediction )
 		cg.predictedWeaponSwitch = 0;
 
+	CG_VR_SetupView( view );
+
 	VectorCopy( cg.view.origin, view->refdef.vieworg );
 	Matrix3_Copy( cg.view.axis, view->refdef.viewaxis );
 	VectorInverse( &view->refdef.viewaxis[AXIS_RIGHT] );
@@ -1014,6 +1019,8 @@ void CG_RenderView( float frameTime, float realFrameTime, int realTime, unsigned
 	cg.realFrameTime = realFrameTime;
 	cg.frameCount++;
 	cg.time = serverTime;
+
+	CG_VR_Frame();
 
 	if( !cgs.precacheDone || !cg.frame.valid )
 	{
@@ -1087,7 +1094,7 @@ void CG_RenderView( float frameTime, float realFrameTime, int realTime, unsigned
 
 	// bring up the game menu after reconnecting
 	if( !cgs.tv && !cgs.demoPlaying ) {
-		if( ISREALSPECTATOR() && !cg.firstFrame ) {
+		if( !CG_VR_AutoJoin() && ISREALSPECTATOR() && !cg.firstFrame ) {
 			if( !cgs.gameMenuRequested ) {
 				trap_Cmd_ExecuteText( EXEC_NOW, "gamemenu\n" );
 			}
@@ -1151,6 +1158,7 @@ void CG_RenderView( float frameTime, float realFrameTime, int realTime, unsigned
 	CG_AddDecals();
 	CG_AddPolys();
 	CG_AddLightStyles();
+	CG_VR_AddCrosshair();
 
 #ifndef PUBLIC_BUILD
 	CG_AddTest();
@@ -1170,8 +1178,10 @@ void CG_RenderView( float frameTime, float realFrameTime, int realTime, unsigned
 
 	rd->rdflags = CG_RenderFlags();
 
+	CG_VR_SetupRefdef( rd );
+
 	// warp if underwater
-	if( rd->rdflags & RDF_UNDERWATER )
+	if( ( rd->rdflags & RDF_UNDERWATER ) && !CG_VR_Active() )
 	{
 		float phase = rd->time * 0.001 * WAVE_FREQUENCY * M_TWOPI;
 		float v = WAVE_AMPLITUDE * ( sin( phase ) - 1.0 ) + 1;

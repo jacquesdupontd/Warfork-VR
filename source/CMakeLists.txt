@@ -84,6 +84,33 @@ set(ANGELSCRIPT_INCLUDE_DIR ${ANGELSCRIPT_DIR}/include/)
 add_subdirectory(${ANGELSCRIPT_DIR}/projects/cmake ${ANGELSCRIPT_DIR}/lib/)
 
 
+# Quest (toolchain CMake du NDK) : modules lib*_aarch64.so chargés depuis l'APK
+if (ANDROID)
+    set(WF_DEPS_DIR "/Volumes/SSD-Agents/builds.noindex/warfork-vr/deps" CACHE PATH "OpenXR et Tracy (tools/fetch_deps.sh)")
+    if (NOT EXISTS ${WF_DEPS_DIR}/openxr/lib/${ANDROID_ABI}/libopenxr_loader.so)
+        message(FATAL_ERROR "Dépendances absentes de ${WF_DEPS_DIR} : lancer tools/fetch_deps.sh")
+    endif()
+
+    set(CMAKE_SHARED_LIBRARY_SUFFIX "_${CMAKE_SYSTEM_PROCESSOR}.so")
+    # mêmes options que la version Linux ; les exports des modules sont marqués QF_DLL_EXPORT
+    add_compile_options(-fno-strict-aliasing -ffast-math -fvisibility=hidden -Wno-unused-function
+        "$<$<COMPILE_LANGUAGE:C>:-Wno-error=incompatible-function-pointer-types>")
+    include_directories(${CMAKE_CURRENT_SOURCE_DIR}/vr)
+
+    set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    set(TRACY_STATIC ON CACHE BOOL "" FORCE)
+    # curl en HTTP seul, sans dépendances externes
+    set(CURL_ENABLE_SSL OFF CACHE BOOL "" FORCE)
+    set(CURL_USE_LIBSSH2 OFF CACHE BOOL "" FORCE)
+    set(CURL_USE_LIBPSL OFF CACHE BOOL "" FORCE)
+    set(USE_LIBIDN2 OFF CACHE BOOL "" FORCE)
+    set(USE_NGHTTP2 OFF CACHE BOOL "" FORCE)
+    # son : OpenSL ES
+    set(ALSOFT_REQUIRE_OPENSL ON CACHE BOOL "" FORCE)
+    set(ALSOFT_BACKEND_WAVE OFF CACHE BOOL "" FORCE)
+endif()
+
 set(LIBROCKET_DIR ${CMAKE_HOME_DIRECTORY}/../third-party/libRocket)
 set(LIBROCKET_INCLUDE_DIR ${LIBROCKET_DIR}/Include)
 set(LIBROCKET_SOURCE_DIR ${LIBROCKET_DIR}/Source)
@@ -348,8 +375,10 @@ if (NOT GAME_MODULES_ONLY)
     add_subdirectory(ref_gl)
     add_subdirectory(snd_openal)
     add_subdirectory(ui)
-    add_subdirectory(server)
-    add_subdirectory(tv_server)
+    if (NOT ANDROID) # le client Quest compile déjà ../server
+        add_subdirectory(server)
+        add_subdirectory(tv_server)
+    endif()
     add_subdirectory(client)
 endif()
 
