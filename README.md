@@ -5,8 +5,8 @@ autonome sur Meta Quest 3 : OpenXR, OpenGL ES 3.2, stéréo, arme dans la main d
 manette. Le README d'origine est dans `README.upstream.md`.
 
 **État** : testé sur Mac face au casque simulé Port0r HeadlessXR (menu principal, partie contre des bots,
-commandes). Lancé sur un Quest 3 : menu et partie à 90 images/s (GPU à 35 %, œil en 1680×1760, sur une carte avec 3 bots),
-son initialisé. Pas encore joué aux manettes : ressenti, confort et audio à l'oreille restent à vérifier.
+commandes). Lancé sur un Quest 3 : menu et partie à 90 images/s (œil en 1680×1760, partie avec 5 bots sans image en
+retard), son initialisé.
 
 ## Installer sur le Quest
 
@@ -18,8 +18,19 @@ tools/deploy.sh                                # menu principal
 tools/deploy.sh "+set g_numbots 3 +map wfdm1"  # directement en partie
 ```
 
-Depuis le menu : **Play → Host game →** stick droit pour descendre **→** choisir une carte **→ Start game**.
-En partie, **Y → Ready!** lance le match (avant, c'est l'échauffement, on peut déjà tirer).
+## Jouer contre des bots
+
+**Solo** (menu principal) → mode (Deathmatch, Duel, Team DM, Clan Arena), carte, 1 à 7 bots, niveau **→ Play** :
+on rejoint la partie et le match démarre seul. La page ne propose que les cartes qui ont un fichier de navigation
+pour les bots.
+
+Pour ouvrir un serveur à d'autres joueurs : **Play → Host game →** stick droit pour descendre **→** choisir une
+carte **→ Start game** (places et bots se choisissent dans des listes). En partie, **Y → Ready!** lance le match.
+
+## Clavier
+
+Un clic sur un champ de texte (pseudo, nom du serveur…) ou sur l'icône de console, en bas à gauche du menu,
+ouvre le clavier système du Quest. **Entrée** valide et le ferme ; un nouveau clic sur le champ le rouvre.
 
 ## Commandes
 
@@ -73,6 +84,7 @@ tools/run_host.sh tools/tests/menu.json /tmp/wf-menu +set ui_tutorial_taken 2
 | `controls.json` | rotation par crans, demi-tour, marche, tir, gâchette gauche |
 | `actions.json` | marche suivant la tête, saut, menu du jeu (Y), clic « Return to game » |
 | `menu.json` | menu principal → Play → Host game → carte → Start game, à la manette |
+| `solo.json` | menu principal → Solo → 5 bots → Play (avec `+set ui_tutorial_taken 2`) |
 | `motion.json` | diagonale arme à plat puis vers le sol, dash sans stick, mort (avec `+set vr_debug 2 +bind X_BUTTON kill`) |
 
 La cadence de HeadlessXR en temps réel ne dit rien du jeu (macOS regroupe les attentes d'un processus

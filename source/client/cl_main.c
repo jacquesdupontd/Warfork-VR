@@ -1997,6 +1997,12 @@ void CL_SetClientState( int state )
 		//SCR_UpdateScreen();
 		if( !cls.sv_tv )
 			CL_AddReliableCommand( "svmotd 1" );
+		// partie solo lancée depuis le menu : le joueur entre en jeu sans passer par le menu pause
+		if( Cvar_Integer( "cl_autojoin" ) && !cls.demo.playing ) {
+			Cvar_Set( "cl_autojoin", "0" );
+			CL_AddReliableCommand( "join" );
+			CL_AddReliableCommand( "ready" );
+		}
 		CL_SoundModule_Clear();
 		break;
 	default:

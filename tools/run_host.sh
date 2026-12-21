@@ -10,6 +10,7 @@ SCRIPT=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 mkdir -p "$2" && OUT=$(cd "$2" && pwd)
 shift 2
 
+python3 "$ROOT/tools/make_vr_pak.py" "$B/data/basewf"
 mkdir -p "$R/basewf" "$R/libs"
 ln -sf "$B"/data/basewf/*.pk3 "$B"/data/basewf/*.cfg "$R/basewf/"
 [ -d "$R/basewf/configs" ] || cp -R "$B/data/basewf/configs" "$B/data/basewf/profiles" "$R/basewf/"

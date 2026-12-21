@@ -319,8 +319,11 @@ void VR_Commands( void )
 	/* curseur avant les clics : le clic tombe là où on vise */
 	if( cls.key_dest == key_menu && in.aimValid && VR_SessionRunning() ) {
 		float u, v;
-		if( VR_HudRay( &in.aim, &u, &v ) )
+		if( VR_HudRay( &in.aim, &u, &v ) ) {
 			CL_MouseSet( (int)( u * ( viddef.width - 1 ) ), (int)( v * ( viddef.height - 1 ) ), true );
+			if( in.down[B_RTRIGGER] && !in.prev[B_RTRIGGER] && Cvar_Value( "vr_debug" ) )
+				Com_Printf( "vrdebug clic menu %d %d\n", (int)( u * ( viddef.width - 1 ) ), (int)( v * ( viddef.height - 1 ) ) );
+		}
 	}
 
 	for( i = 0; i < B_COUNT; i++ ) {

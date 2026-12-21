@@ -1,0 +1,125 @@
+<rml>
+<head>
+	<title>solo</title>
+	<link type="text/template" href="template.rml" />
+	<link type="text/css" rel="stylesheet" href="css/game_local.rcss" />
+	<script>
+		// Warfork VR : partie hors ligne contre des bots
+		ElementOptionsForm @soloForm;
+		Element @soloShot;
+
+		void onSoloLoad( Element @body, Event @evt )
+		{
+			Cvar gametype( 'ui_solo_gametype', 'dm', CVAR_ARCHIVE );
+			Cvar map( 'ui_solo_map', 'wfdm1', CVAR_ARCHIVE );
+			Cvar bots( 'ui_solo_bots', '3', CVAR_ARCHIVE );
+			Cvar skill( 'ui_solo_skill', '1', CVAR_ARCHIVE );
+			Cvar instagib( 'ui_solo_instagib', '0', CVAR_ARCHIVE );
+
+			onTemplateLoad( body, evt );
+
+			@soloForm = body.getElementById( 'solo-form' );
+			@soloShot = body.getElementById( 'solo-mapshot' );
+		}
+
+		void onSoloShow( Element @body, Event @evt )
+		{
+			onTemplateShow( body, @evt );
+			soloForm.storeOptions();
+			soloShot.setAttr( 'src', Cvar( 'ui_solo_map', 'wfdm1', 0 ).string );
+			animationsOnShow();
+		}
+
+		void onSoloMapChange( Element @elem, Event @ev )
+		{
+			String map = ev.getParameter( 'value', '' );
+			if( !map.empty() && @soloShot != null ) {
+				soloShot.setAttr( 'src', map );
+			}
+		}
+
+		void StartSolo( Element @elem, Event @evt )
+		{
+			soloForm.applyOptions();
+
+			String gametype = Cvar( 'ui_solo_gametype', 'dm', 0 ).string;
+			String map = Cvar( 'ui_solo_map', 'wfdm1', 0 ).string;
+			String skill = Cvar( 'ui_solo_skill', '1', 0 ).string;
+			String instagib = Cvar( 'ui_solo_instagib', '0', 0 ).string;
+			int bots = Cvar( 'ui_solo_bots', '3', 0 ).integer;
+
+			// la config du mode s'exécute au lancement de la carte : ui_startservercmd remet le
+			// nombre de bots après elle
+			Cvar( 'ui_startservercmd', '', 0 ).set( 'set g_numbots "' + String( bots ) + '";' );
+
+			// cl_autojoin : le joueur entre en jeu et se déclare prêt sans passer par le menu
+			game.execAppend( 'set g_gametype "' + gametype + '";set g_instagib "' + instagib + '";'
+				+ 'set sv_public "0";set sv_skilllevel "' + skill + '";set g_numbots "' + String( bots ) + '";'
+				+ 'set sv_maxclients "' + String( bots + 2 ) + '";set cl_autojoin "1";map "' + map + '"\n' );
+		}
+	</script>
+</head>
+<body template="porkui" onload="$onSoloLoad" onshow="$onSoloShow">
+	<div id="leftside">
+		<div id="game-local">
+			<optionsform id="solo-form">
+				<div class="title">Game mode</div>
+				<select cvar="ui_solo_gametype">
+					<option value="dm">Deathmatch</option>
+					<option value="duel">Duel</option>
+					<option value="tdm">Team Deathmatch</option>
+					<option value="ca">Clan Arena</option>
+				</select>
+				<br />
+
+				<div class="title">Bots</div>
+				<select cvar="ui_solo_bots">
+					<option value="1">1</option>
+					<option value="2">2</option>
+					<option value="3">3</option>
+					<option value="4">4</option>
+					<option value="5">5</option>
+					<option value="6">6</option>
+					<option value="7">7</option>
+				</select>
+				<br />
+
+				<div class="title">Bot skill</div>
+				<select cvar="ui_solo_skill">
+					<option value="0">Easy</option>
+					<option value="1">Medium</option>
+					<option value="2">Hard</option>
+				</select>
+				<br />
+
+				<div class="title">Map</div>
+				<select cvar="ui_solo_map" onchange="$onSoloMapChange">
+@MAPS@
+				</select>
+				<br />
+
+				<div class="title">Instagib</div>
+				<input cvar="ui_solo_instagib" type="checkbox" class="checkbox"/>
+				<br />
+
+				<br />
+				<input type="submit" class="button-apply button-cancel" onclick="$StartSolo">Play</input>
+			</optionsform>
+		</div>
+	</div>
+
+	<div id="sidebar">
+		<div id="sidebar2">
+			<a href="#" onclick="animOpenMenu('game_local.rml');">Host game</a>
+			<a href="#" onclick="animOpenMenu('game_join.rml');">Server browser</a>
+
+			<hr class="nicehr" />
+
+			<div id="mapinfo" class="infoblock">
+				<levelshot id="solo-mapshot" src="" />
+			</div>
+		</div>
+	</div>
+
+</body>
+</rml>

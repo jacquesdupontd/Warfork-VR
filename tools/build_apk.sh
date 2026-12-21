@@ -29,7 +29,8 @@ APK="$OUT/warforkvr.apk"
 
 nice -n 10 "$CMAKE" --build "$OUT/cmake" -j4
 
-# APK : uniquement les bibliothèques natives (les données sont poussées par tools/deploy.sh)
+# APK : les bibliothèques natives et la petite partie Java du clavier
+# (les données sont poussées par tools/deploy.sh)
 rm -rf "$OUT/apk" "$APK"
 LIBS="$OUT/apk/lib/arm64-v8a"
 mkdir -p "$LIBS"
@@ -48,7 +49,17 @@ done
 
 "$BT/aapt2" link -o "$OUT/apk/base.apk" --manifest "$ROOT/android/AndroidManifest.xml" \
 	-I "$SDK/platforms/android-34/android.jar" --min-sdk-version 32 --target-sdk-version 32
-(cd "$OUT/apk" && zip -qr base.apk lib)
+
+export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21}"
+mkdir -p "$OUT/apk/classes" "$OUT/apk/dex"
+# -parameters : sans les noms de paramètres, d8 34.0.0 plante sur les classes anonymes du JDK 21
+"$JAVA_HOME/bin/javac" -source 11 -target 11 -parameters -Xlint:-options -classpath "$SDK/platforms/android-34/android.jar" \
+	-d "$OUT/apk/classes" "$ROOT"/android/java/io/port0r/warforkvr/*.java
+find "$OUT/apk/classes" -name '*.class' -print0 | PATH="$JAVA_HOME/bin:$PATH" xargs -0 "$BT/d8" --min-api 32 \
+	--lib "$SDK/platforms/android-34/android.jar" --output "$OUT/apk/dex"
+cp "$OUT/apk/dex/classes.dex" "$OUT/apk/classes.dex"
+
+(cd "$OUT/apk" && zip -qr base.apk lib classes.dex)
 "$BT/zipalign" -p -f 4 "$OUT/apk/base.apk" "$OUT/apk/aligned.apk"
 "$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android \
 	--out "$APK" "$OUT/apk/aligned.apk"

@@ -24,7 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../qcommon/qcommon.h"
 #include <android_native_app_glue.h>
 
-// application native_app_glue (NativeActivity, aucun code Java)
+// application native_app_glue (NativeActivity, étendue par WarforkActivity.java pour le clavier)
 extern struct android_app *sys_android_app;
 
 // racine du stockage interne de l'application (cache)

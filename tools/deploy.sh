@@ -11,11 +11,14 @@ OUT="${WF_OUT:-/Volumes/SSD-Agents/builds.noindex/warfork-vr}"
 DATA="$OUT/data/basewf"
 CFG="$ROOT/android/basewf"
 PKG=io.port0r.warforkvr
-ACTIVITY="$PKG/android.app.NativeActivity"
+ACTIVITY="$PKG/.WarforkActivity"
 FILES="/sdcard/Android/data/$PKG/files"
 
 [ -f "$OUT/warforkvr.apk" ] || { echo "APK absent : lancer tools/build_apk.sh" >&2; exit 1; }
 [ -d "$DATA" ] || { echo "Données absentes : $DATA" >&2; exit 1; }
+
+# pages d'interface propres à la VR (page Solo, listes à la manette)
+python3 "$ROOT/tools/make_vr_pak.py" "$DATA"
 
 "$ADB" install -r "$OUT/warforkvr.apk"
 
