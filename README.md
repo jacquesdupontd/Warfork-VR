@@ -25,7 +25,7 @@ on rejoint la partie et le match démarre seul. La page ne propose que les carte
 pour les bots.
 
 Pour ouvrir un serveur à d'autres joueurs : **Play → Host game →** stick droit pour descendre **→** choisir une
-carte **→ Start game** (places et bots se choisissent dans des listes). En partie, **Y → Ready!** lance le match.
+carte **→ Start game** (places et bots se choisissent dans des listes). En partie, **bouton menu → Ready!** lance le match.
 
 ## Clavier
 
@@ -36,19 +36,24 @@ ouvre le clavier système du Quest. **Entrée** valide et le ferme ; un nouveau 
 
 | Manette | En jeu | Dans les menus |
 | --- | --- | --- |
-| Stick gauche | se déplacer (suit la tête) | |
-| Stick droit | gauche/droite : rotation par crans de 45° ; haut/bas : changer d'arme | haut/bas : défiler |
-| Grip droit tenu + stick droit | rotation fluide (plus le stick est poussé, plus vite) | |
-| Clic stick droit | demi-tour | |
-| Clic stick gauche | recentrer | recentrer |
-| Main droite | viser | pointer |
+| Stick gauche | se déplacer vers le regard (ou vers la main gauche) | |
+| Stick droit | gauche/droite : rotation continue (plus le stick est poussé, plus vite) | haut/bas : défiler |
+| Grip droit tenu + stick droit | quart de tour | |
+| Clic stick gauche | demi-tour | recentrer |
+| Main droite | viser : le tir part là où elle pointe | pointer |
 | Gâchette droite | tirer | cliquer |
 | Gâchette gauche | dash, walljump (spécial) | |
 | A, ou grip gauche | sauter | |
 | B | s'accroupir | retour |
 | X | scores | |
-| Grip droit, tape brève | arme précédente | |
-| Y ou menu | menu du jeu | retour |
+| Y | arme suivante | retour |
+| Menu | menu du jeu | retour |
+
+En jeu, on se recentre en maintenant le bouton Meta.
+
+Warfork ne connaît qu'une direction à la fois, celle de la souris sur PC. Hors tir, le jeu reçoit celle du
+déplacement ; gâchette tenue, celle de l'arme. Conséquence : en tirant ailleurs que là où l'on va, on ne
+peut pas courber un saut en l'air.
 
 ## Réglages
 
@@ -56,8 +61,9 @@ Dans la console, ou en arguments de `tools/deploy.sh` (`+set nom valeur`).
 
 | cvar | défaut | effet |
 | --- | --- | --- |
-| `vr_snapturn` | 45 | cran de rotation en degrés ; 0 = rotation continue (`vr_turnspeed`, 200) |
-| `vr_movedir` | 0 | déplacement orienté par la tête (0) ou par la main gauche (1) |
+| `vr_snapturn` | 90 | cran de rotation au grip droit, en degrés ; 0 = aucun |
+| `vr_turnspeed` | 200 | rotation continue, en degrés par seconde |
+| `vr_movedir` | 0 | déplacement orienté par la tête (0) ou par la main gauche (1) ; « Move toward » sur la page Solo |
 | `vr_uiscale` | 1.5 | taille des menus (1 à 1.8, au redémarrage) |
 | `vr_hudwidth`, `vr_huddist` | 2.4, 2.0 | taille et distance du panneau HUD, en mètres |
 | `vr_crosshair` | 0.4 | diamètre du viseur en degrés, 0 = sans |
@@ -81,8 +87,9 @@ tools/run_host.sh tools/tests/menu.json /tmp/wf-menu +set ui_tutorial_taken 2
 | script | vérifie |
 | --- | --- |
 | `boot.json` | chargement d'une carte, stéréo, HUD |
-| `controls.json` | rotation par crans, demi-tour, marche, tir, gâchette gauche |
-| `actions.json` | marche suivant la tête, saut, menu du jeu (Y), clic « Return to game » |
+| `controls.json` | quart de tour, demi-tour, marche, tir, gâchette gauche |
+| `turn.json` | rotation continue, quart de tour au grip, clics de stick, Y, aucun changement d'arme par le stick ou le grip |
+| `actions.json` | marche suivant la tête, saut, menu du jeu (bouton menu), clic « Return to game » |
 | `menu.json` | menu principal → Play → Host game → carte → Start game, à la manette |
 | `solo.json` | menu principal → Solo → 5 bots → Play (avec `+set ui_tutorial_taken 2`) |
 | `motion.json` | diagonale arme à plat puis vers le sol, dash sans stick, mort (avec `+set vr_debug 2 +bind X_BUTTON kill`) |

@@ -3,7 +3,8 @@ Warfork VR - caméra 6DoF, visée à la manette droite, arme dans la main, viseu
 
 Repères : l'état OpenXR (vr_state_t) est dans l'espace de jeu local, sans le lacet du corps.
 Monde = lacet du corps (cap du stick + delta_angles) appliqué à la pose suivie.
-La tête ne sert qu'au rendu et au déplacement ; les angles envoyés au serveur sont la visée.
+La tête ne sert qu'au rendu et au déplacement. Angles envoyés au serveur : le cap du déplacement hors tir,
+la visée pendant le tir.
 */
 
 #include "cg_local.h"
@@ -19,6 +20,7 @@ La tête ne sert qu'au rendu et au déplacement ; les angles envoyés au serveur
 #define VR_PROJ_FADE		600.0f	// distance sur laquelle un projectile rejoint sa vraie trajectoire
 #define VR_JOIN_DELAY		2000
 #define VR_JOIN_TRIES		5
+#define VR_ATTACK_HOLD		150		// ms : la visée reste envoyée après le relâchement (faisceau qui finit)
 
 extern cvar_t *cg_crosshair_color;
 
@@ -40,6 +42,8 @@ static struct
 	short alignDelta;		// dernier delta_angles[YAW] vu par la commande
 	bool aligned;
 
+	vec3_t aimAngles;		// visée de la main droite (viseur ; envoyée au serveur pendant le tir)
+	unsigned int attackTime;	// dernière commande avec l'attaque
 	vec3_t headPos;			// tête dans le monde
 	float bodyYaw;
 	mat3_t headAxis;		// avant, gauche, haut
@@ -160,10 +164,25 @@ void CG_VR_Frame( void )
 	trap_VR_GetState( &vrs.state );
 }
 
+// le coup automatique du couteau part selon les angles envoyés : un joueur au bout de la lame veut la visée
+static bool CG_VR_BladeOnTarget( const player_state_t *ps, vec3_t eye, const vec3_t aim )
+{
+	vec3_t dir, end;
+	trace_t trace;
+
+	if( ps->stats[STAT_WEAPON] != WEAP_GUNBLADE )
+		return false;
+	AngleVectors( aim, dir, NULL, NULL );
+	VectorMA( eye, GS_GetWeaponDef( WEAP_GUNBLADE )->firedef_weak.timeout, dir, end );
+	CG_Trace( &trace, eye, vec3_origin, vec3_origin, end, ps->POVnum, CONTENTS_BODY );
+	return trace.ent > 0 && trace.ent <= gs.maxclients;
+}
+
 /*
 * CG_VR_ModifyCmd
 *
-* cmd : visée = manette droite, corrigée de la parallaxe ; déplacement relatif à la tête.
+* cmd : visée = manette droite, corrigée de la parallaxe (envoyée pendant le tir) ; déplacement relatif à la
+* tête ou à la main gauche.
 * viewangles : cl.viewangles, c'est-à-dire le cap du corps.
 */
 void CG_VR_ModifyCmd( usercmd_t *cmd, vec3_t viewangles )
@@ -224,17 +243,37 @@ void CG_VR_ModifyCmd( usercmd_t *cmd, vec3_t viewangles )
 	aim[PITCH] = AngleNormalize180( aim[PITCH] );
 	clamp( aim[PITCH], -89, 89 );
 	aim[ROLL] = 0;
-
-	for( int i = 0; i < 3; i++ )
-		cmd->angles[i] = ANGLE2SHORT( aim[i] ) - delta[i];
-
-	// déplacement : les sticks sont relatifs à la tête, le pmove attend des axes relatifs à la visée
-	float f = cmd->forwardmove, s = cmd->sidemove;
-	const float rawF = f, rawS = s;
-	const bool special = ( cmd->buttons & BUTTON_SPECIAL ) != 0;
+	VectorCopy( aim, vrs.aimAngles );
 
 	// cap du déplacement : le regard, ou la main gauche (tirer d'un côté en courant ailleurs)
 	const float moveYaw = ( vr_movedir->integer == 1 && vrs.state.leftValid ) ? CG_VR_HeadYaw( &vrs.state.left ) : headYaw;
+
+	// Le moteur avance selon les angles envoyés, et en l'air il ne courbe la trajectoire qu'avec une commande
+	// « avant » pure : hors tir on envoie le cap du déplacement (la tête fait office de souris). Gâchette tenue,
+	// la visée : le serveur tire avec les angles de la commande qui porte l'attaque.
+	if( ( cmd->buttons & BUTTON_ATTACK ) || CG_VR_BladeOnTarget( ps, eye, aim ) )
+		vrs.attackTime = cg.realTime;
+	// faisceau faible du lasergun : sa courbe part des angles des images passées, il lui faut la visée en continu
+	const bool weakBeam = ps->stats[STAT_WEAPON] == WEAP_LASERGUN &&
+		GS_FiredefForPlayerState( const_cast<player_state_t *>( ps ), WEAP_LASERGUN )->fire_mode == FIRE_MODE_WEAK;
+	vec3_t view;
+	if( weakBeam || ( vrs.attackTime && cg.realTime - vrs.attackTime < VR_ATTACK_HOLD ) )
+		VectorCopy( aim, view );
+	else
+	{
+		view[PITCH] = vrs.state.head.angles[PITCH];
+		clamp( view[PITCH], -89, 89 );
+		view[YAW] = bodyYaw + moveYaw;
+		view[ROLL] = 0;
+	}
+
+	for( int i = 0; i < 3; i++ )
+		cmd->angles[i] = ANGLE2SHORT( view[i] ) - delta[i];
+
+	// les sticks sont relatifs au cap du déplacement, le pmove attend des axes relatifs aux angles envoyés
+	float f = cmd->forwardmove, s = cmd->sidemove;
+	const float rawF = f, rawS = s;
+	const bool special = ( cmd->buttons & BUTTON_SPECIAL ) != 0;
 
 	// dash sans direction : vers le cap du déplacement, pas vers où l'on vise ; seulement jusqu'au départ du dash,
 	// sinon la poussée ferait marcher tant que la gâchette reste tenue
@@ -244,7 +283,7 @@ void CG_VR_ModifyCmd( usercmd_t *cmd, vec3_t viewangles )
 	if( !f && !s && !vr_debug->integer )
 		return;
 
-	const float aimOffset = bodyYaw + moveYaw - aim[YAW]; // DEG2RAD ne parenthèse pas son argument
+	const float aimOffset = bodyYaw + moveYaw - view[YAW]; // DEG2RAD ne parenthèse pas son argument
 	float d = DEG2RAD( aimOffset );
 	float nf = f * cos( d ) + s * sin( d );
 	float ns = s * cos( d ) - f * sin( d );
@@ -262,7 +301,7 @@ void CG_VR_ModifyCmd( usercmd_t *cmd, vec3_t viewangles )
 	// diagonale dévie quand l'arme pointe haut ou bas (le dash, lui, utilise un axe aplati)
 	if( pmtype == PM_NORMAL && !special )
 	{
-		const float movePitch = aim[PITCH] / 3.0f;
+		const float movePitch = view[PITCH] / 3.0f;
 		nf /= cos( DEG2RAD( movePitch ) );
 	}
 
@@ -457,7 +496,7 @@ void CG_VR_AddCrosshair( void )
 		return;
 
 	CG_VR_PlayerEye( eye );
-	AngleVectors( ps->viewangles, dir, NULL, NULL );
+	AngleVectors( vrs.aimAngles, dir, NULL, NULL ); // ps->viewangles porte le cap du déplacement hors tir
 	VectorMA( eye, VR_AIM_RANGE, dir, end );
 	CG_Trace( &trace, eye, vec3_origin, vec3_origin, end, ps->POVnum, MASK_SHOT );
 

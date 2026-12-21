@@ -53,14 +53,12 @@ static struct {
 	bool down[B_COUNT];     /* état physique courant */
 	bool prev[B_COUNT];     /* état déjà traité par VR_Commands */
 	int held[B_COUNT];      /* touche moteur enfoncée par ce bouton */
-	bool snapArmed;
-	bool gripUsed;          /* grip droit : a servi à tourner, ce n'était pas une tape */
-	unsigned int gripTime;
+	bool snapArmed;         /* quart de tour possible au prochain coup de stick */
+	bool turnLock;          /* après un quart de tour : stick au centre avant de tourner en continu */
+	bool snapGrip;          /* grip droit à l'image précédente */
 } in = { .aim = { { 0, 0, 0, 1 }, { 0, 0, 0 } }, .grip = { { 0, 0, 0, 1 }, { 0, 0, 0 } }, .left = { { 0, 0, 0, 1 }, { 0, 0, 0 } }, .snapArmed = true };
 
 static cvar_t *vr_turnspeed, *vr_snapturn, *vr_haptics;
-
-#define VR_GRIP_TAP_MS	350
 
 bool VR_InputInit( XrInstance instance )
 {
@@ -260,31 +258,36 @@ static void VR_FirstRun( void )
 		return;
 	done = true;
 	vr_turnspeed = Cvar_Get( "vr_turnspeed", "200", CVAR_ARCHIVE );
-	/* snap de 45 deg par défaut, 0 = rotation continue (vr_turnspeed) ; grip droit tenu : continue aussi */
-	vr_snapturn = Cvar_Get( "vr_snapturn", "45", CVAR_ARCHIVE );
+	/* stick droit : rotation continue (vr_turnspeed) ; grip droit tenu : crans de vr_snapturn degrés, 0 = aucun */
+	vr_snapturn = Cvar_Get( "vr_snapturn", "90", CVAR_ARCHIVE );
 	vr_haptics = Cvar_Get( "vr_haptics", "1", CVAR_ARCHIVE );
 	version = Cvar_Get( "vr_binds", "0", CVAR_ARCHIVE );
-	if( version->integer >= 2 )
+	if( version->integer >= 3 )
 		return;
+
+	/* v3 : armes sur Y seulement (le stick les changeait sans le vouloir), quarts de tour au grip droit */
+	Cbuf_ExecuteText( EXEC_APPEND, "bind Y_BUTTON \"weapnext\"\n" );
+	Cvar_ForceSet( "vr_snapturn", "90" );
+	if( version->integer >= 2 ) {
+		Cvar_ForceSet( "vr_binds", "3" );
+		return;
+	}
 
 	/* default.cfg pose une disposition manette de salon (zoom sur un grip...) : on la remplace */
 	Cbuf_ExecuteText( EXEC_APPEND,
 		"bind RTRIGGER \"+attack\"\n"
 		"bind LTRIGGER \"+special\"\n"
 		"bind LSHOULDER \"+moveup\"\n"
-		"bind RSHOULDER \"weaplast\"\n"
 		"bind A_BUTTON \"+moveup\"\n"
 		"bind B_BUTTON \"+movedown\"\n"
 		"bind X_BUTTON \"+scores\"\n"
-		"bind DPAD_UP \"weapnext\"\n"
-		"bind DPAD_DOWN \"weapprev\"\n"
 		/* stick gauche : course dès mi-course */
 		"set cg_gamepad_moveThres \"0.15\"\n"
 		"set cg_gamepad_runThres \"0.6\"\n"
 		"set cg_gamepad_strafeThres \"0.15\"\n"
 		"set cg_gamepad_strafeRunThres \"0.6\"\n"
 		"set cg_gamepad_swapSticks \"0\"\n" );
-	Cvar_ForceSet( "vr_binds", "2" );
+	Cvar_ForceSet( "vr_binds", "3" );
 }
 
 static int VR_KeyFor( int button, bool menu )
@@ -293,14 +296,13 @@ static int VR_KeyFor( int button, bool menu )
 	case B_RTRIGGER: return menu ? K_MOUSE1 : K_RTRIGGER;
 	case B_LTRIGGER: return K_LTRIGGER;
 	case B_LGRIP: return K_LSHOULDER;
-	case B_RGRIP: return K_RSHOULDER;
 	case B_A: return K_A_BUTTON;
 	case B_B: return menu ? K_ESCAPE : K_B_BUTTON;
 	case B_X: return K_X_BUTTON;
-	case B_Y: return K_ESCAPE;
+	case B_Y: return cls.key_dest == key_game ? K_Y_BUTTON : K_ESCAPE;
 	case B_MENU: return K_ESCAPE;
-	case B_STICKUP: return menu ? K_MWHEELUP : K_DPAD_UP;
-	case B_STICKDOWN: return menu ? K_MWHEELDOWN : K_DPAD_DOWN;
+	case B_STICKUP: return menu ? K_MWHEELUP : 0;	/* défilement des menus seulement */
+	case B_STICKDOWN: return menu ? K_MWHEELDOWN : 0;
 	}
 	return 0;
 }
@@ -334,30 +336,17 @@ void VR_Commands( void )
 			continue;
 		in.prev[i] = down;
 
+		/* clic stick gauche : demi-tour en jeu, recentrage au menu (en jeu : bouton Meta maintenu).
+		   Clic stick droit sans effet : il se presse sans le vouloir en tournant. */
 		if( i == B_LCLICK ) {
-			if( down )
+			if( down && cls.key_dest == key_game )
+				cl.viewangles[YAW] = anglemod( cl.viewangles[YAW] + 180 );
+			else if( down )
 				VR_Recenter();
 			continue;
 		}
-		if( i == B_RCLICK ) { /* demi-tour instantané */
-			if( down && cls.key_dest == key_game )
-				cl.viewangles[YAW] = anglemod( cl.viewangles[YAW] + 180 );
+		if( i == B_RCLICK )
 			continue;
-		}
-
-		/* grip droit en jeu : tenu, le stick droit tourne en continu ; tapé sans toucher au stick, arme précédente */
-		if( i == B_RGRIP && !in.held[i] && cls.key_dest == key_game ) {
-			if( down ) {
-				in.gripTime = time;
-				in.gripUsed = false;
-			} else if( !in.gripUsed && time - in.gripTime < VR_GRIP_TAP_MS ) {
-				if( Cvar_Value( "vr_debug" ) )
-					Com_Printf( "vrdebug grip droit tapé : arme précédente\n" );
-				Key_Event( K_RSHOULDER, true, time );
-				Key_Event( K_RSHOULDER, false, time );
-			}
-			continue;
-		}
 
 		if( !down ) {
 			key = in.held[i];
@@ -405,26 +394,30 @@ void VR_ApplyTurn( float *viewangles, float frametime )
 	if( cls.key_dest != key_game )
 		return;
 
-	const bool grip = in.down[B_RGRIP];
-	if( grip && ( ax > 0.2f || fabsf( y ) > 0.5f ) )
-		in.gripUsed = true;
+	const bool grip = in.down[B_RGRIP] && vr_snapturn->value > 0;
 
-	if( vr_snapturn->value > 0 && !grip ) {
-		if( ax < 0.4f )
-			in.snapArmed = true;
-		else if( in.snapArmed && ax > 0.7f && ax > fabsf( y ) ) {
+	if( ax < 0.4f ) {
+		in.snapArmed = true;
+		in.turnLock = false;
+	} else if( !grip ) {
+		in.snapArmed = false;
+	}
+	/* grip pris alors que le stick part à peine : le quart de tour reste possible */
+	if( grip && !in.snapGrip && ax < 0.7f )
+		in.snapArmed = true;
+	in.snapGrip = grip;
+
+	if( grip ) {
+		if( in.snapArmed && ax > 0.7f && ax > fabsf( y ) ) {
 			in.snapArmed = false;
+			in.turnLock = true;
 			viewangles[YAW] -= x > 0 ? vr_snapturn->value : -vr_snapturn->value;
 		}
-	} else {
-		/* au relâchement du grip, le stick doit revenir au centre avant un nouveau cran */
-		in.snapArmed = false;
-		if( ax > 0.2f && !in.down[B_STICKUP] && !in.down[B_STICKDOWN] ) {
-			float amount = ( ax - 0.2f ) / 0.75f;
-			if( amount > 1 )
-				amount = 1;
-			viewangles[YAW] -= ( x > 0 ? amount : -amount ) * vr_turnspeed->value * frametime;
-		}
+	} else if( !in.turnLock && ax > 0.2f ) {
+		float amount = ( ax - 0.2f ) / 0.75f;
+		if( amount > 1 )
+			amount = 1;
+		viewangles[YAW] -= ( x > 0 ? amount : -amount ) * vr_turnspeed->value * frametime;
 	}
 	viewangles[YAW] = anglemod( viewangles[YAW] );
 }
