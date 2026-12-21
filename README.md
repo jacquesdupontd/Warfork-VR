@@ -5,7 +5,8 @@ autonome sur Meta Quest 3 : OpenXR, OpenGL ES 3.2, stéréo, arme dans la main d
 manette. Le README d'origine est dans `README.upstream.md`.
 
 **État** : testé sur Mac face au casque simulé Port0r HeadlessXR (menu principal, partie contre des bots,
-commandes). **Pas encore lancé sur un Quest** : la cadence, le son et le rendu Adreno restent à vérifier.
+commandes). Lancé sur un Quest 3 : menu et partie à 90 images/s (GPU à 35 %, œil en 1680×1760, sur une carte avec 3 bots),
+son initialisé. Pas encore joué aux manettes : ressenti, confort et audio à l'oreille restent à vérifier.
 
 ## Installer sur le Quest
 
@@ -81,3 +82,5 @@ d'arrière-plan) : ajouter `"pacing": "free"` au script pour mesurer le temps CP
 - En ligne : sans Steam au casque, choisir un serveur dont la colonne « Steam » affiche « no » ; les autres
   refusent la connexion (on se connecte par l'adresse IP, `cl_prefer_steam_p2p 0`).
 - `tools/deploy.sh` lance l'application sur le casque : ne pas l'utiliser pendant que quelqu'un s'en sert.
+- En menu, le jeu se recentre tout seul si la tête est à plus de 40 cm de son point de départ (casque enfilé
+  après le lancement).

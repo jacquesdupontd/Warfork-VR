@@ -296,7 +296,7 @@ static bool VR_CreateSession( void )
 	PFN_xrGetOpenGLESGraphicsRequirementsKHR getReqs = NULL;
 	XrGraphicsRequirementsOpenGLESKHR reqs = { XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR };
 	XrViewConfigurationView conf[2] = { { XR_TYPE_VIEW_CONFIGURATION_VIEW }, { XR_TYPE_VIEW_CONFIGURATION_VIEW } };
-	int64_t formats[64];
+	int64_t formats[256]; // le Quest 3 en annonce 72 : un tableau trop petit n'est pas rempli du tout
 	uint32_t count = 0, i;
 
 	if( !VR_GetSystem() )
@@ -348,7 +348,8 @@ static bool VR_CreateSession( void )
 	vr.maxHeight = conf[0].maxImageRectHeight;
 
 	count = 0;
-	VR_Check( xrEnumerateSwapchainFormats( vr.session, 64, &count, formats ), "formats" );
+	if( !VR_Check( xrEnumerateSwapchainFormats( vr.session, 256, &count, formats ), "formats" ) )
+		count = 0;
 	vr.colorFormat = count ? formats[0] : GL_RGBA8_VR;
 	for( i = 0; i < count; i++ )
 		if( formats[i] == GL_RGBA8_VR )
@@ -360,6 +361,8 @@ static bool VR_CreateSession( void )
 		if( formats[i] == GL_SRGB8_ALPHA8_VR )
 			vr.colorFormat = GL_SRGB8_ALPHA8_VR;
 #endif
+
+	VRLOG( "%u formats de swapchain, choisi 0x%llX", count, (unsigned long long)vr.colorFormat );
 
 	if( !VR_InputAttach( vr.instance, vr.session ) )
 		VRERR( "manettes non attachées" );
@@ -680,6 +683,14 @@ void VR_BeginFrame( void )
 		if( head.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT )
 			vr.head.position = head.pose.position;
 		vr.headValid = true;
+	}
+
+	/* en menu, tête partie à plus de 40 cm de l'origine (casque enfilé après le lancement, joueur qui se
+	   lève) : recentrer, sinon le menu et la hauteur des yeux restent ceux de la table */
+	if( vr.headValid && vr.focused && cls.key_dest == key_menu ) {
+		const XrVector3f *p = &vr.head.position;
+		if( p->x * p->x + p->y * p->y + p->z * p->z > 0.4f * 0.4f )
+			vr.wantRecenter = true;
 	}
 
 	locate.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
