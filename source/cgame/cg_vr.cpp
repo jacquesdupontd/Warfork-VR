@@ -28,7 +28,7 @@ static cvar_t *vr_gunscale;
 static cvar_t *vr_gunx, *vr_guny, *vr_gunz;	// décalage de l'arme : avant, droite, haut (unités)
 static cvar_t *vr_movesnap;		// recale le déplacement sur les axes du pmove (degrés)
 static cvar_t *vr_movedir;		// déplacement orienté : 0 = tête, 1 = main gauche
-static cvar_t *vr_debug;		// écrit position, cap et commande deux fois par seconde (tests)
+static cvar_t *vr_debug;		// tests : 1 = position, cap et commande deux fois par seconde ; 2 = une ligne par image
 
 static struct
 {
@@ -236,8 +236,9 @@ void CG_VR_ModifyCmd( usercmd_t *cmd, vec3_t viewangles )
 	// cap du déplacement : le regard, ou la main gauche (tirer d'un côté en courant ailleurs)
 	const float moveYaw = ( vr_movedir->integer == 1 && vrs.state.leftValid ) ? CG_VR_HeadYaw( &vrs.state.left ) : headYaw;
 
-	// dash sans direction : vers le cap du déplacement, pas vers où l'on vise
-	if( special && pmtype == PM_NORMAL && !f && !s )
+	// dash sans direction : vers le cap du déplacement, pas vers où l'on vise ; seulement jusqu'au départ du dash,
+	// sinon la poussée ferait marcher tant que la gâchette reste tenue
+	if( special && pmtype == PM_NORMAL && !f && !s && !( ps->pmove.pm_flags & PMF_SPECIAL_HELD ) )
 		f = 0.1f;
 
 	if( !f && !s && !vr_debug->integer )
@@ -257,11 +258,12 @@ void CG_VR_ModifyCmd( usercmd_t *cmd, vec3_t viewangles )
 	else if( fabs( nf ) < limit )
 		nf = 0;
 
-	// PM_Move n'aplatit pas l'axe avant : compenser le tangage (le dash, lui, utilise un axe aplati)
+	// PM_Move avance selon le TIERS du tangage sans renormaliser à plat : compenser ce cosinus-là, sinon la
+	// diagonale dévie quand l'arme pointe haut ou bas (le dash, lui, utilise un axe aplati)
 	if( pmtype == PM_NORMAL && !special )
 	{
-		float c = cos( DEG2RAD( aim[PITCH] ) );
-		nf /= max( c, 0.3f );
+		const float movePitch = aim[PITCH] / 3.0f;
+		nf /= cos( DEG2RAD( movePitch ) );
 	}
 
 	float m = max( (float)fabs( nf ), (float)fabs( ns ) );
@@ -308,7 +310,9 @@ void CG_VR_SetupView( cg_viewdef_t *view )
 	{
 		if( CG_VR_OwnPlayer() )
 			vrs.viewDelta = cg.predictedPlayerState.pmove.delta_angles[YAW];
-		yaw = turn + SHORT2ANGLE( vrs.viewDelta );
+		// le cap du corps et le delta doivent venir de la même commande : mort ou gelé, le serveur change le delta
+		// à chaque snapshot et cl.viewangles n'est compensé qu'après le rendu (la vue tressautait à 20 Hz)
+		yaw = turn + SHORT2ANGLE( vrs.aligned ? vrs.alignDelta : vrs.viewDelta );
 	}
 	else
 	{
@@ -326,6 +330,15 @@ void CG_VR_SetupView( cg_viewdef_t *view )
 	view->angles[PITCH] = vrs.state.head.angles[PITCH];
 	view->angles[YAW] = anglemod( vrs.state.head.angles[YAW] + yaw );
 	view->angles[ROLL] = vrs.state.head.angles[ROLL];
+	// vr_debug 2 : une ligne par image (tests de mouvement : cap de la vue, vitesse, direction)
+	if( vr_debug->integer >= 2 && view->type == VIEWDEF_PLAYERVIEW )
+	{
+		const player_state_t *ps = &cg.predictedPlayerState;
+		const float vx = ps->pmove.velocity[0], vy = ps->pmove.velocity[1];
+		CG_Printf( "vrframe %u %d %.2f %.0f %.0f %.0f %.0f %.0f %.0f %.0f\n", cg.frameCount, ps->pmove.pm_type, anglemod( yaw ),
+			sqrt( vx * vx + vy * vy ), ps->pmove.origin[0], ps->pmove.origin[1],
+			AngleNormalize180( ps->viewangles[PITCH] ), ps->pmove.origin[2], vx, vy );
+	}
 
 	Matrix3_Copy( vrs.headAxis, view->axis );
 	VectorInverse( &view->axis[AXIS_RIGHT] );

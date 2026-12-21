@@ -52,7 +52,7 @@ Dans la console, ou en arguments de `tools/deploy.sh` (`+set nom valeur`).
 | `vr_resscale`, `vr_msaa`, `vr_refresh` | 1.0, 4, 90 | résolution, anticrénelage, fréquence |
 | `vr_worldscale` | 32 | unités du jeu par mètre |
 | `vr_autojoin`, `vr_haptics` | 1, 1 | rejoindre la partie d'office, vibrations |
-| `vr_debug` | 0 | position, cap, commandes et boutons dans le journal |
+| `vr_debug` | 0 | 1 : position, cap, commandes et boutons dans le journal ; 2 : en plus une ligne par image |
 
 ## Tester sur Mac, sans casque
 
@@ -71,11 +71,13 @@ tools/run_host.sh tools/tests/menu.json /tmp/wf-menu +set ui_tutorial_taken 2
 | `controls.json` | rotation par crans, demi-tour, marche, tir, gâchette gauche |
 | `actions.json` | marche suivant la tête, saut, menu du jeu (Y), clic « Return to game » |
 | `menu.json` | menu principal → Play → Host game → carte → Start game, à la manette |
+| `motion.json` | diagonale arme à plat puis vers le sol, dash sans stick, mort (avec `+set vr_debug 2 +bind X_BUTTON kill`) |
 
 La cadence de HeadlessXR en temps réel ne dit rien du jeu (macOS regroupe les attentes d'un processus
 d'arrière-plan) : ajouter `"pacing": "free"` au script pour mesurer le temps CPU par image.
 
 ## Limites connues
 
-- En ligne : sans Steam, seuls les serveurs qui n'exigent pas son authentification acceptent la connexion.
+- En ligne : sans Steam au casque, choisir un serveur dont la colonne « Steam » affiche « no » ; les autres
+  refusent la connexion (on se connecte par l'adresse IP, `cl_prefer_steam_p2p 0`).
 - `tools/deploy.sh` lance l'application sur le casque : ne pas l'utiliser pendant que quelqu'un s'en sert.

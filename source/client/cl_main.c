@@ -2353,6 +2353,8 @@ static void CL_InitLocal( void )
 	else {
 		/* pas de Steam au casque : tant que steam_id est vide, le menu principal reste sur « Steam could not be found » */
 		Cvar_Get( "steam_id", "0", CVAR_USERINFO | CVAR_READONLY );
+		/* le menu rejoindrait par « steam:<id> », injoignable sans Steam : passer par l'adresse IP */
+		Cvar_ForceSet( cl_prefer_steam_p2p->name, "0" );
 	}
 #endif
 	STEAMSHIM_subscribeEvent(EVT_P2P_CONNECTION_CHANGED, NULL, CL_EVT_cb_connection_changed);
