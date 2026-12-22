@@ -18,138 +18,181 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
-#include <dirent.h>
+// android_vfs.c -- les données du jeu (basewf/) lues directement dans l'APK
+//
+// L'APK d'une version tout-en-un porte basewf/*.pk3 sans compression : le moteur les lit sur
+// place (zip virtuel, qcommon/sys_vfs_zip.c), sans les recopier au premier lancement et sans
+// doubler la place qu'elles prennent. Ce que le jeu écrit (config.cfg, captures...) reste dans
+// files/basewf, qui passe devant l'APK. Sans données dans l'APK (version de développement,
+// tools/deploy.sh), ce fichier ne fait rien.
+
+#include <jni.h>
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
 #include "android_sys.h"
 #include "../qcommon/sys_vfs_zip.h"
 
-static void Sys_VFS_Android_GetOBBVersions( const char *dir, int *mainVersion, int *patchVersion ) {
-	DIR *fdir;
-	char mainFormat[PATH_MAX], patchFormat[PATH_MAX], checkPath[PATH_MAX];
-	struct dirent *entry;
-	int version, maxMain = -1, maxPatch = -1;
-	// Don't load OBBs for wrong versions of the game. A major update requires the game to be redownloaded entirely.
-	const int minVersion = APP_VERSION_MAJOR * 100000 + APP_VERSION_MINOR * 10000, maxVersion = minVersion + 9999;
+static char sys_vfs_android_apk[PATH_MAX];
 
-	fdir = opendir( dir );
-	if( !fdir ) {
-		*mainVersion = -1;
-		*patchVersion = -1;
-		return;
-	}
+/*
+* Sys_VFS_Android_FindAPK
+*
+* Chemin de l'APK de l'application (Context.getPackageCodePath).
+*/
+static bool Sys_VFS_Android_FindAPK( void )
+{
+	ANativeActivity *activity;
+	JNIEnv *env = NULL;
+	jclass cls;
+	jmethodID method;
+	jstring path;
+	const char *utf;
+	bool found = false;
 
-	Q_snprintfz( mainFormat, sizeof( mainFormat ), "main.%%d.%s.obb", sys_android_packageName );
-	Q_snprintfz( patchFormat, sizeof( patchFormat ), "patch.%%d.%s.obb", sys_android_packageName );
+	if( sys_vfs_android_apk[0] )
+		return true;
+	if( !sys_android_app || !sys_android_app->activity )
+		return false;
 
-	while( ( entry = readdir( fdir ) ) != NULL ) {
-		if( entry->d_type == DT_DIR ) {
-			continue;
-		}
+	activity = sys_android_app->activity;
+	if( ( *activity->vm )->AttachCurrentThread( activity->vm, &env, NULL ) != JNI_OK )
+		return false;
 
-		if( sscanf( entry->d_name, mainFormat, &version ) == 1 ) {
-			if( ( version < minVersion ) || ( version > maxVersion ) || ( version <= maxMain ) ) {
-				continue;
-			}
-			// Make sure it's .obb, not .obb.tmp.
-			Q_snprintfz( checkPath, sizeof( checkPath ), mainFormat, version );
-			if( strcmp( entry->d_name, checkPath ) ) {
-				continue;
-			}
-			maxMain = version;
-		} else if( sscanf( entry->d_name, patchFormat, &version ) == 1 ) {
-			if( ( version < minVersion ) || ( version > maxVersion ) || ( version <= maxPatch ) ) {
-				continue;
-			}
-			Q_snprintfz( checkPath, sizeof( checkPath ), patchFormat, version );
-			if( strcmp( entry->d_name, checkPath ) ) {
-				continue;
-			}
-			maxPatch = version;
-		}
-	}
-
-	closedir( fdir );
-
-	*mainVersion = maxMain;
-	if( maxPatch >= maxMain ) {
-		*patchVersion = maxPatch;
-	} else {
-		*patchVersion = -1;
-	}
-}
-
-void Sys_VFS_Init( void ) {
-	JNIEnv *env = Sys_Android_GetJNIEnv();
-	char obbDir[PATH_MAX];
-	int mainVersion, patchVersion;
-	char mainPath[PATH_MAX], patchPath[PATH_MAX];
-	const char *vfsNames[2];
-	int numVFS = 0;
-
+	cls = ( *env )->GetObjectClass( env, activity->clazz );
+	method = ( *env )->GetMethodID( env, cls, "getPackageCodePath", "()Ljava/lang/String;" );
+	( *env )->DeleteLocalRef( env, cls );
+	if( method )
 	{
-		jclass environment, file;
-		jmethodID getExternalStorageDirectory, getAbsolutePath;
-		jobject dirFile;
-		jstring dirJS;
-		const char *dirUTF;
-
-		environment = ( *env )->FindClass( env, "android/os/Environment" );
-		getExternalStorageDirectory = ( *env )->GetStaticMethodID( env, environment,
-																   "getExternalStorageDirectory", "()Ljava/io/File;" );
-		dirFile = ( *env )->CallStaticObjectMethod( env, environment, getExternalStorageDirectory );
-		( *env )->DeleteLocalRef( env, environment );
-		if( !dirFile ) {
-			Com_Printf( "Failed to get external storage directory to load APK expansion files\n" );
-			return;
+		path = ( jstring )( *env )->CallObjectMethod( env, activity->clazz, method );
+		if( path )
+		{
+			utf = ( *env )->GetStringUTFChars( env, path, NULL );
+			if( utf )
+			{
+				Q_strncpyz( sys_vfs_android_apk, utf, sizeof( sys_vfs_android_apk ) );
+				( *env )->ReleaseStringUTFChars( env, path, utf );
+				found = sys_vfs_android_apk[0] != '\0';
+			}
+			( *env )->DeleteLocalRef( env, path );
 		}
-
-		file = ( *env )->FindClass( env, "java/io/File" );
-		getAbsolutePath = ( *env )->GetMethodID( env, file, "getAbsolutePath", "()Ljava/lang/String;" );
-		( *env )->DeleteLocalRef( env, file );
-		dirJS = ( jstring )( ( *env )->CallObjectMethod( env, dirFile, getAbsolutePath ) );
-		( *env )->DeleteLocalRef( env, dirFile );
-
-		dirUTF = ( *env )->GetStringUTFChars( env, dirJS, NULL );
-		Q_snprintfz( obbDir, sizeof( obbDir ), "%s/Android/obb/%s", dirUTF, sys_android_packageName );
-		( *env )->ReleaseStringUTFChars( env, dirJS, dirUTF );
-		( *env )->DeleteLocalRef( env, dirJS );
 	}
+	if( ( *env )->ExceptionCheck( env ) )
+		( *env )->ExceptionClear( env );
 
-	Sys_VFS_Android_GetOBBVersions( obbDir, &mainVersion, &patchVersion );
-	if( mainVersion >= 0 ) {
-		Q_snprintfz( mainPath, sizeof( mainPath ), "%s/main.%d.%s.obb", obbDir, mainVersion, sys_android_packageName );
-		vfsNames[numVFS++] = mainPath;
-	}
-	if( patchVersion >= 0 ) {
-		Q_snprintfz( patchPath, sizeof( patchPath ), "%s/patch.%d.%s.obb", obbDir, patchVersion, sys_android_packageName );
-		vfsNames[numVFS++] = patchPath;
-	}
-
-	Sys_VFS_Zip_Init( numVFS, vfsNames );
+	return found;
 }
 
-void Sys_VFS_TouchGamePath( const char *gamedir, bool initial ) {
+/*
+* Sys_Android_APKHasGameData
+*
+* Vrai si l'APK porte basewf/*.pk3 : lit les noms du répertoire central, sans rien décompresser.
+*/
+bool Sys_Android_APKHasGameData( void )
+{
+	FILE *f;
+	uint8_t *tail = NULL, header[46];
+	char name[512];
+	long fileSize, tailSize, i;
+	unsigned offsetCentralDir, numFiles, n, skip, nameLen;
+	bool found = false;
+
+	if( !Sys_VFS_Android_FindAPK() )
+		return false;
+	f = fopen( sys_vfs_android_apk, "rb" );
+	if( !f )
+		return false;
+
+	// fin du répertoire central : dans les 64 Ko de la fin du fichier
+	if( fseek( f, 0, SEEK_END ) )
+		goto end;
+	fileSize = ftell( f );
+	tailSize = fileSize < 0x10016 ? fileSize : 0x10016;
+	if( tailSize < 22 )
+		goto end;
+	tail = ( uint8_t * )malloc( tailSize );
+	if( !tail )
+		goto end;
+	if( fseek( f, fileSize - tailSize, SEEK_SET ) || fread( tail, 1, tailSize, f ) != ( size_t )tailSize )
+		goto end;
+	for( i = tailSize - 22; i >= 0; i-- )
+	{
+		if( tail[i] == 'P' && tail[i + 1] == 'K' && tail[i + 2] == 5 && tail[i + 3] == 6 )
+			break;
+	}
+	if( i < 0 )
+		goto end;
+
+	numFiles = ( unsigned )tail[i + 10] | ( ( unsigned )tail[i + 11] << 8 );
+	offsetCentralDir = ( unsigned )tail[i + 16] | ( ( unsigned )tail[i + 17] << 8 ) | ( ( unsigned )tail[i + 18] << 16 ) |
+		( ( unsigned )tail[i + 19] << 24 );
+	if( fseek( f, offsetCentralDir, SEEK_SET ) )
+		goto end;
+
+	for( n = 0; n < numFiles && !found; n++ )
+	{
+		if( fread( header, 1, sizeof( header ), f ) != sizeof( header ) )
+			break;
+		nameLen = ( unsigned )header[28] | ( ( unsigned )header[29] << 8 );
+		skip = ( ( unsigned )header[30] | ( ( unsigned )header[31] << 8 ) ) + ( ( unsigned )header[32] | ( ( unsigned )header[33] << 8 ) );
+		if( nameLen >= sizeof( name ) || fread( name, 1, nameLen, f ) != nameLen )
+			break;
+		name[nameLen] = '\0';
+		if( nameLen > 11 && !Q_strnicmp( name, "basewf/", 7 ) && !Q_stricmp( name + nameLen - 4, ".pk3" ) )
+			found = true;
+		if( fseek( f, skip, SEEK_CUR ) )
+			break;
+	}
+
+end:
+	if( tail )
+		free( tail );
+	fclose( f );
+	return found;
 }
 
-char **Sys_VFS_ListFiles( const char *pattern, const char *prependBasePath, int *numFiles, bool listFiles, bool listDirs ) {
+void Sys_VFS_Init( void )
+{
+	const char *vfsNames[1];
+
+	if( !Sys_Android_APKHasGameData() )
+		return;
+
+	vfsNames[0] = sys_vfs_android_apk;
+	Com_Printf( "Game data in the APK: %s\n", sys_vfs_android_apk );
+	Sys_VFS_Zip_Init( 1, vfsNames );
+}
+
+void Sys_VFS_TouchGamePath( const char *gamedir, bool initial )
+{
+}
+
+char **Sys_VFS_ListFiles( const char *pattern, const char *prependBasePath, int *numFiles, bool listFiles, bool listDirs )
+{
 	return Sys_VFS_Zip_ListFiles( pattern, prependBasePath, numFiles, listFiles, listDirs );
 }
 
-void *Sys_VFS_FindFile( const char *filename ) {
+void *Sys_VFS_FindFile( const char *filename )
+{
 	return Sys_VFS_Zip_FindFile( filename );
 }
 
-const char *Sys_VFS_VFSName( void *handle ) {
+const char *Sys_VFS_VFSName( void *handle )
+{
 	return Sys_VFS_Zip_VFSName( handle );
 }
 
-unsigned Sys_VFS_FileOffset( void *handle ) {
+unsigned Sys_VFS_FileOffset( void *handle )
+{
 	return Sys_VFS_Zip_FileOffset( handle );
 }
 
-unsigned Sys_VFS_FileSize( void *handle ) {
+unsigned Sys_VFS_FileSize( void *handle )
+{
 	return Sys_VFS_Zip_FileSize( handle );
 }
 
-void Sys_VFS_Shutdown( void ) {
+void Sys_VFS_Shutdown( void )
+{
 	Sys_VFS_Zip_Shutdown();
 }

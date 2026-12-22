@@ -200,7 +200,7 @@ static int Sys_Android_ReadArgs( char **argv, int maxArgs ) {
 }
 
 // sans pk3 (premier lancement avant tools/deploy.sh), ne pas démarrer : le moteur écrirait un
-// config.cfg sans les touches par défaut
+// config.cfg sans les touches par défaut. Version tout-en-un : les pk3 sont dans l'APK.
 static bool Sys_Android_HasGameData( void ) {
 	DIR *dir = opendir( "basewf" );
 	struct dirent *d;
@@ -215,7 +215,7 @@ static bool Sys_Android_HasGameData( void ) {
 	}
 	closedir( dir );
 
-	return found;
+	return found || Sys_Android_APKHasGameData();
 }
 
 static void Sys_Android_SetDirectories( struct android_app *app ) {

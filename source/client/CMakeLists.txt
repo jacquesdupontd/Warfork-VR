@@ -253,7 +253,8 @@ if (ANDROID)
         "../unix/unix_fs.c"
         "../unix/unix_net.c"
         "../unix/unix_threads.c"
-        "../null/sys_vfs_null.c"
+        "../android/android_vfs.c"
+        "../qcommon/sys_vfs_zip.c"
 
         "../android/android_sys.c"
         "../android/android_lib.c"

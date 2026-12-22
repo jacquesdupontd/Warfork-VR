@@ -30,6 +30,9 @@ extern struct android_app *sys_android_app;
 // racine du stockage interne de l'application (cache)
 extern char sys_android_internalDataPath[];
 
+// vrai si l'APK porte basewf/*.pk3 (version tout-en-un, android_vfs.c)
+bool Sys_Android_APKHasGameData( void );
+
 /**
  * Returns the time since the boot, in the SystemClock.uptimeMillis time base.
  *

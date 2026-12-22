@@ -20,11 +20,13 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "../qalgo/q_trie.h"
 #include "../qcommon/qcommon.h"
+#include <string.h>
 #include "sys_vfs_zip.h"
 
 #define VFS_ZIP_BUFSIZE				0x00004000
 
 #define VFS_ZIP_BUFREADCOMMENT		0x00000400
+#define VFS_ZIP_MAXNAME				512
 #define VFS_ZIP_SIZELOCALHEADER		0x0000001e
 #define VFS_ZIP_SIZECENTRALDIRITEM	0x0000002e
 
@@ -108,13 +110,24 @@ static unsigned Sys_VFS_Zip_SearchCentralDir( FILE *fin )
 	return 0;
 }
 
+/*
+* Sys_VFS_Zip_GetFileInfo
+*
+* Lit l'entrée du répertoire central située en pos et retourne sa taille (0 si le répertoire est
+* invalide). *usable est faux pour une entrée compressée ou illisible : un APK en contient
+* (classes.dex, manifeste...), le système de fichiers virtuel ne sert que les entrées stockées
+* et saute les autres au lieu de refuser tout le fichier.
+*/
 static unsigned Sys_VFS_Zip_GetFileInfo( FILE *f, unsigned pos, unsigned byteBeforeTheZipFile,
-	char *name, size_t *nameLen, unsigned *offset, unsigned *size )
+	char *name, size_t nameSize, size_t *nameLen, unsigned *offset, unsigned *size, bool *usable )
 {
 	size_t sizeRead;
 	unsigned char infoHeader[46], localHeader[31]; // we can't use a struct here because of packing
 	unsigned localOffset;
 	unsigned uncompressedSize;
+	unsigned advance;
+
+	*usable = false;
 
 	if( fseek( f, pos, SEEK_SET ) )
 		return 0;
@@ -124,15 +137,20 @@ static unsigned Sys_VFS_Zip_GetFileInfo( FILE *f, unsigned pos, unsigned byteBef
 	// check the magic
 	if( LittleLongRaw( &infoHeader[0] ) != VFS_ZIP_CENTRALHEADERMAGIC )
 		return 0;
-	// must be uncompressed
-	if( LittleShortRaw( &infoHeader[10] ) )
-		return 0;
 
 	sizeRead = ( size_t )LittleShortRaw( &infoHeader[28] );
 	if( !sizeRead )
 		return 0;
+	advance = VFS_ZIP_SIZECENTRALDIRITEM + ( unsigned )sizeRead + ( unsigned )LittleShortRaw( &infoHeader[30] ) +
+		( unsigned )LittleShortRaw( &infoHeader[32] );
 	if( nameLen )
 		*nameLen = sizeRead;
+
+	// compressed: not served by the VFS
+	if( LittleShortRaw( &infoHeader[10] ) )
+		return advance;
+	if( sizeRead >= nameSize )
+		return advance;
 
 	if( name )
 	{
@@ -149,13 +167,13 @@ static unsigned Sys_VFS_Zip_GetFileInfo( FILE *f, unsigned pos, unsigned byteBef
 
 	// check the magic
 	if( LittleLongRaw( &localHeader[0] ) != VFS_ZIP_LOCALHEADERMAGIC )
-		return 0;
+		return advance;
 	// must be uncompressed
 	if( LittleShortRaw( &localHeader[8] ) )
-		return 0;
+		return advance;
 	uncompressedSize = LittleLongRaw( &localHeader[22] );
 	if( uncompressedSize != LittleLongRaw( &infoHeader[24] ) )
-		return 0;
+		return advance;
 
 	if( offset )
 	{
@@ -165,19 +183,22 @@ static unsigned Sys_VFS_Zip_GetFileInfo( FILE *f, unsigned pos, unsigned byteBef
 	if( size )
 		*size = uncompressedSize;
 
-	return VFS_ZIP_SIZECENTRALDIRITEM + ( unsigned )LittleShortRaw( &infoHeader[28] ) +
-		( unsigned )LittleShortRaw( &infoHeader[30] ) + ( unsigned )LittleShortRaw( &infoHeader[32] );
+	*usable = true;
+	return advance;
 }
 
 static void Sys_VFS_Zip_LoadVFS( int idx, const char *filename )
 {
 	int i;
 	int numFiles;
-	size_t namesLen = 0, len;
+	size_t namesLen = 0, len = 0;
 	char *names;
+	char name[VFS_ZIP_MAXNAME];
 	FILE *fin = NULL;
 	unsigned char zipHeader[20]; // we can't use a struct here because of packing
-	unsigned offset, centralPos, sizeCentralDir, offsetCentralDir, byteBeforeTheZipFile;
+	unsigned advance, centralPos, sizeCentralDir, offsetCentralDir, byteBeforeTheZipFile;
+	unsigned fileOffset, fileSize;
+	bool usable;
 	void *handle = NULL;
 	sys_vfs_zip_vfs_t *vfs;
 	sys_vfs_zip_file_t *file, *trie_file;
@@ -235,15 +256,17 @@ static void Sys_VFS_Zip_LoadVFS( int idx, const char *filename )
 	}
 	byteBeforeTheZipFile = centralPos - offsetCentralDir - sizeCentralDir;
 
-	for( i = 0, centralPos = offsetCentralDir + byteBeforeTheZipFile; i < numFiles; ++i, centralPos += offset )
+	// first pass: room for the names of the entries the VFS will serve (the stored ones)
+	for( i = 0, centralPos = offsetCentralDir + byteBeforeTheZipFile; i < numFiles; ++i, centralPos += advance )
 	{
-		offset = Sys_VFS_Zip_GetFileInfo( fin, centralPos, byteBeforeTheZipFile, NULL, &len, NULL, NULL );
-		if( !offset )
+		advance = Sys_VFS_Zip_GetFileInfo( fin, centralPos, byteBeforeTheZipFile, name, sizeof( name ), &len, NULL, NULL, &usable );
+		if( !advance )
 		{
-			Com_Printf( "%s is not a valid VFS zip file (may be compressed)\n", filename );
+			Com_Printf( "%s is not a valid VFS zip file\n", filename );
 			goto end;
 		}
-		namesLen += len + 1;
+		if( usable )
+			namesLen += len + 1;
 	}
 
 	vfs = &sys_vfs_zip_files[idx];
@@ -252,19 +275,22 @@ static void Sys_VFS_Zip_LoadVFS( int idx, const char *filename )
 	vfs->files = Mem_Alloc( sys_vfs_zip_mempool, numFiles * sizeof( sys_vfs_zip_file_t ) + namesLen );
 	file = vfs->files;
 	names = ( char * )( vfs->files ) + numFiles * sizeof( sys_vfs_zip_file_t );
-	for( i = 0, centralPos = offsetCentralDir + byteBeforeTheZipFile; i < numFiles; ++i, centralPos += offset )
+	for( i = 0, centralPos = offsetCentralDir + byteBeforeTheZipFile; i < numFiles; ++i, centralPos += advance )
 	{
-		offset = Sys_VFS_Zip_GetFileInfo( fin, centralPos, byteBeforeTheZipFile, names, &len, &file->offset, &file->size );
-		if( !offset )
+		advance = Sys_VFS_Zip_GetFileInfo( fin, centralPos, byteBeforeTheZipFile, name, sizeof( name ), &len, &fileOffset, &fileSize, &usable );
+		if( !advance )
 		{
-			Com_Printf( "%s is not a valid VFS zip file (may be compressed)\n", filename );
+			Com_Printf( "%s is not a valid VFS zip file\n", filename );
 			goto end;
 		}
-		if( names[0] )
+		if( usable && name[0] )
 		{
+			memcpy( names, name, len + 1 );
 			file->name = names;
 			file->vfs = idx;
 			file->isDirectory = ( names[len - 1] == '/' );
+			file->offset = fileOffset;
+			file->size = fileSize;
 
 			trie_file = NULL;
 			trie_err = Trie_Replace( sys_vfs_zip_trie, names, file, ( void ** )&trie_file );

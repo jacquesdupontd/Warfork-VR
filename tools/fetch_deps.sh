@@ -2,7 +2,7 @@
 # Dépendances téléchargées (hors dépôt) : loader OpenXR (AAR Maven Central) et en-têtes Tracy.
 set -euo pipefail
 
-DEPS="${WF_DEPS:-/Volumes/SSD-Agents/builds.noindex/warfork-vr/deps}"
+DEPS="${WF_DEPS:-$(cd "$(dirname "$0")/.." && pwd)/build/deps}"
 XR_VER=1.1.65
 XR_URL="https://repo1.maven.org/maven2/org/khronos/openxr/openxr_loader_for_android/$XR_VER/openxr_loader_for_android-$XR_VER.aar"
 # Commit du sous-module source/extern/tracy de warfork (vide dans l'import)

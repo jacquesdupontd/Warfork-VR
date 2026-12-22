@@ -1,0 +1,24 @@
+Warfork VR (Port0r), third-party notices
+
+The Warfork game data is NOT included in this application. It belongs to its authors (Team Forbidden LLC,
+Chasseur de Bots and others), see https://github.com/Warfork/license
+
+Source code of this application, under the GNU GPL version 2: https://github.com/jacquesdupontd/Warfork-VR
+
+- Warfork engine and game code (Team Forbidden LLC), GPL-2.0. https://github.com/TeamForbiddenLLC/warfork-qfusion
+- Qfusion (Victor Luchitz and contributors) and Warsow (Chasseur de Bots), GPL-2.0
+- Quake II engine (id Software), GPL-2.0
+- Warsow user interface pages, modified for VR (CC BY-SA 4.0, Chasseur de Bots)
+- Controller pictures rendered from WebXR Input Profiles models, MIT
+- OpenXR loader (The Khronos Group), Apache-2.0
+- AngelScript (Andreas Jonsson), zlib license
+- libRocket (CodePoint Ltd and contributors), MIT
+- OpenAL Soft, LGPL-2.0-or-later, built from the sources in this repository
+- curl, curl license
+- zlib, zlib license
+- FreeType, FreeType License
+- Ogg and Vorbis (Xiph.Org Foundation), BSD-3-Clause
+- stb, public domain / MIT
+- miniz, MIT
+- Tracy profiler headers, BSD-3-Clause
+- LLVM libc++, Apache-2.0 with LLVM exceptions

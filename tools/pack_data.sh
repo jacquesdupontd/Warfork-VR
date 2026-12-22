@@ -2,8 +2,8 @@
 # Assemble les données du jeu (dossier assets/ du dépôt officiel, tag v2.16.0) en pk3 dans $B/data/basewf.
 # Les données ne sont ni dans ce dépôt ni dans la sauvegarde nocturne (builds.noindex).
 set -euo pipefail
-B=${WF_BUILD_DIR:-/Volumes/SSD-Agents/builds.noindex/warfork-vr}
-UP=${WF_UPSTREAM:-/Volumes/SSD-Agents/agents.noindex/warfork-vr/upstream-2.16}
+B=${WF_BUILD_DIR:-$(cd "$(dirname "$0")/.." && pwd)/build}
+UP=${WF_UPSTREAM:-$B/upstream-2.16}
 if [ ! -d "$UP/assets/data0_21" ]; then
 	git clone --filter=blob:none --depth 1 --branch v2.16.0 https://github.com/TeamForbiddenLLC/warfork-qfusion.git "$UP"
 fi

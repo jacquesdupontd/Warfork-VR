@@ -121,6 +121,19 @@ def read(data, path):
     sys.exit(f'{path} : absent des paquets de {data}')
 
 
+def shaders(data):
+    """Tous les fichiers glsl/ des paquets du jeu, le plus prioritaire d'abord."""
+    found = {}
+    for pak in paks(data):
+        with zipfile.ZipFile(pak) as z:
+            for n in z.namelist():
+                if n.startswith('glsl/') and not n.endswith('/') and n not in found:
+                    found[n] = z.read(n)
+    if not found:
+        sys.exit(f'glsl/ : absent des paquets de {data}')
+    return found
+
+
 def map_title(bsp):
     """Le nom affiché de la carte : la clé « message » de son entité worldspawn."""
     offset, length = struct.unpack_from('<ii', bsp, 8)
@@ -172,6 +185,10 @@ def main():
     files['ui/porkui/css/vr_controls.rcss'] = (ROOT / 'android/ui/porkui/css/vr_controls.rcss').read_text(encoding='utf-8')
     for picture in PICTURES:
         files[picture] = (ROOT / 'android' / picture).read_bytes()
+
+    # Les shaders GLSL du moteur (GPL) : ceux des données Steam sont plus anciens que ce moteur et
+    # ne compilent pas avec lui.
+    files.update(shaders(data))
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:

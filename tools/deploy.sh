@@ -5,9 +5,9 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-SDK="${ANDROID_SDK:-/Users/alloxrinfo/android-sdk}"
+SDK="${ANDROID_SDK:-$HOME/android-sdk}"
 ADB="${ADB:-$SDK/platform-tools/adb}"
-OUT="${WF_OUT:-/Volumes/SSD-Agents/builds.noindex/warfork-vr}"
+OUT="${WF_OUT:-$ROOT/build}"
 DATA="$OUT/data/basewf"
 CFG="$ROOT/android/basewf"
 PKG=io.port0r.warforkvr

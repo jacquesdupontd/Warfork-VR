@@ -4,7 +4,7 @@
 # Le dossier d'exécution (données liées, modules hôte) est reconstruit dans $B/host-run.
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-B=${WF_BUILD_DIR:-/Volumes/SSD-Agents/builds.noindex/warfork-vr}
+B=${WF_BUILD_DIR:-$(cd "$(dirname "$0")/.." && pwd)/build}
 R=$B/host-run
 SCRIPT=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 mkdir -p "$2" && OUT=$(cd "$2" && pwd)

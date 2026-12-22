@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.port0r.warforkvr"
-    android:versionCode="1"
-    android:versionName="0.1"
+    android:versionCode="100"
+    android:versionName="0.1.0"
     android:installLocation="auto">
 
     <uses-feature android:glEsVersion="0x00030002" android:required="true" />
@@ -29,11 +29,11 @@
     </queries>
 
     <application
-        android:label="Warfork VR"
+        android:label="Port0r: Warfork VR"
+        android:icon="@mipmap/ic_launcher"
         android:hasCode="true"
         android:extractNativeLibs="true"
-        android:allowBackup="false"
-        android:debuggable="true">
+        android:allowBackup="false">
 
         <profileable android:shell="true" />
         <meta-data android:name="com.oculus.supportedDevices" android:value="quest2|quest3|quest3s" />
